@@ -108,7 +108,8 @@ class TestSVGPayloadGenerator(unittest.TestCase):
             content = f.read()
         self.assertIn("<svg xmlns=\"http://www.w3.org/2000/svg\"", content)
         self.assertIn("<circle", content)
-        self.assertIn("Test</text>", content) # Check for the text element
+        self.assertIn("Test</text>", content)
+        self.assertIn("<!--", content)
 
     def test_get_available_svg_payloads(self):
         """Test retrieving available SVG payload types."""
@@ -147,9 +148,9 @@ class TestCSSPayloadGenerator(unittest.TestCase):
 
         with open(filepath, 'r', encoding='utf-8') as f:
             content = f.read()
-        self.assertIn("/* WebDAV Security Test CSS - Basic */", content)
         self.assertIn("body {", content)
-        self.assertIn(".test-css-element {", content)
+        self.assertIn("border: 2px dashed blue;", content)
+        self.assertIn("/*", content)
 
     def test_get_available_css_payloads(self):
         """Test retrieving available CSS payload types."""
