@@ -8,6 +8,7 @@ import json # For loading batch test configs if needed later by CLI
 from payload_generator import PayloadGenerator # Though not directly used, good for type hinting if needed
 from svg_payload_generator import SVGPayloadGenerator
 from css_payload_generator import CSSPayloadGenerator
+from exploit_payload_generator import ExploitPayloadGenerator
 from webdav_client import WebDAVClient
 
 # Configure a logger for this module
@@ -55,6 +56,7 @@ class WebDAVSecurityTester:
         generator_config = {'output_dir': self.payload_output_dir}
         self.svg_generator = SVGPayloadGenerator(config=generator_config)
         self.css_generator = CSSPayloadGenerator(config=generator_config)
+        self.exploit_generator = ExploitPayloadGenerator(config=generator_config)
 
         self.results = []
         logger.info(f"WebDAVSecurityTester initialized for target: {config['webdav_url']}")
@@ -83,8 +85,8 @@ class WebDAVSecurityTester:
         Run a single security test: generate payload, upload, optionally verify.
 
         Args:
-            file_type (str): 'svg' or 'css'.
-            payload_name (str): The name of the payload type (e.g., 'basic', 'script_tag').
+            file_type (str): 'svg', 'css', or 'exploit'.
+            payload_name (str): The name of the payload type (e.g., 'basic', 'script_tag', 'cve-2025-33053').
             params (dict, optional): Parameters for payload generation.
             remote_target_dir (str, optional): Base directory on WebDAV server for uploads.
 
@@ -109,6 +111,8 @@ class WebDAVSecurityTester:
                 generator = self.svg_generator
             elif file_type == 'css':
                 generator = self.css_generator
+            elif file_type == 'exploit':
+                generator = self.exploit_generator
             else:
                 raise ValueError(f"Unsupported file type for testing: {file_type}")
 
@@ -326,6 +330,7 @@ class WebDAVSecurityTester:
             tests.append(f"svg/{pt}")
         for pt in self.css_generator.get_available_payloads():
             tests.append(f"css/{pt}")
+        tests.append("exploit/cve-2025-33053")
         return tests
 
 

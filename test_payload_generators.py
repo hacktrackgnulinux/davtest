@@ -8,6 +8,7 @@ import time
 from payload_generator import PayloadGenerator
 from svg_payload_generator import SVGPayloadGenerator
 from css_payload_generator import CSSPayloadGenerator
+from exploit_payload_generator import ExploitPayloadGenerator
 
 class TestPayloadGeneratorBase(unittest.TestCase):
     test_output_dir = "./test_payload_output_base"
@@ -61,7 +62,7 @@ class TestPayloadGeneratorBase(unittest.TestCase):
 
         filepath = generator.save_payload(filename, content)
 
-        self.assertEqual(filepath, os.path.join(self.test_output_dir, filename))
+        self.assertEqual(filepath, os.path.abspath(os.path.join(self.test_output_dir, filename)))
         self.assertTrue(os.path.exists(filepath))
         with open(filepath, 'r', encoding='utf-8') as f:
             saved_content = f.read()
@@ -69,20 +70,13 @@ class TestPayloadGeneratorBase(unittest.TestCase):
 
     def test_save_payload_io_error(self):
         """Test save_payload with a non-writable directory (simulated)."""
-        # Create a file with the same name as the intended directory to cause an error
-        # This is a bit tricky to reliably simulate cross-platform without admin rights
-        # A more direct way is to mock os.makedirs or open, but for now, let's try this.
-        bad_output_dir_path = os.path.join(self.test_output_dir, "non_writable_dir_sim")
-
-        # Ensure parent test_output_dir exists
-        os.makedirs(self.test_output_dir, exist_ok=True)
-
-        with open(bad_output_dir_path, 'w') as f:
-            f.write("I am a file, not a directory.")
-
-        # This test now correctly expects the OSError during __init__ due to _create_output_dir
-        with self.assertRaisesRegex(OSError, "exists but is not a directory"):
-            self.MockImplGenerator(config={'output_dir': bad_output_dir_path})
+        generator = self.MockImplGenerator(config={'output_dir': self.test_output_dir})
+        # Make the directory read-only
+        os.chmod(self.test_output_dir, 0o555)
+        with self.assertRaises(OSError):
+            generator.save_payload("test.txt", "content")
+        # Change permissions back to writable so tearDown can clean up
+        os.chmod(self.test_output_dir, 0o755)
 
 
 class TestSVGPayloadGenerator(unittest.TestCase):
@@ -103,7 +97,7 @@ class TestSVGPayloadGenerator(unittest.TestCase):
         filepath = generator.generate('basic')
 
         self.assertTrue(os.path.exists(filepath))
-        self.assertTrue(filepath.startswith(self.test_output_dir))
+        self.assertTrue(filepath.startswith(os.path.abspath(self.test_output_dir)))
         self.assertTrue(filepath.endswith('.svg'))
 
         with open(filepath, 'r', encoding='utf-8') as f:
@@ -144,14 +138,14 @@ class TestCSSPayloadGenerator(unittest.TestCase):
         filepath = generator.generate('basic')
 
         self.assertTrue(os.path.exists(filepath))
-        self.assertTrue(filepath.startswith(self.test_output_dir))
+        self.assertTrue(filepath.startswith(os.path.abspath(self.test_output_dir)))
         self.assertTrue(filepath.endswith('.css'))
 
         with open(filepath, 'r', encoding='utf-8') as f:
             content = f.read()
-        self.assertIn("/* WebDAV Security Test CSS */", content)
+        self.assertIn("/* WebDAV Security Test CSS - Basic */", content)
         self.assertIn("body {", content)
-        self.assertIn(".test-element {", content)
+        self.assertIn(".test-css-element {", content)
 
     def test_get_available_css_payloads(self):
         """Test retrieving available CSS payload types."""
@@ -166,6 +160,32 @@ class TestCSSPayloadGenerator(unittest.TestCase):
         generator = CSSPayloadGenerator(config={'output_dir': self.test_output_dir})
         with self.assertRaises(ValueError):
             generator.generate('non_existent_type')
+
+class TestExploitPayloadGenerator(unittest.TestCase):
+    test_output_dir = "./test_payload_output_exploit"
+
+    def setUp(self):
+        if os.path.exists(self.test_output_dir):
+            shutil.rmtree(self.test_output_dir)
+
+    def tearDown(self):
+        if os.path.exists(self.test_output_dir):
+            shutil.rmtree(self.test_output_dir)
+
+    def test_generate_cve_2025_33053(self):
+        """Test generating the CVE-2025-33053 payload."""
+        generator = ExploitPayloadGenerator(config={'output_dir': self.test_output_dir})
+        callback_url = "http://my-test-callback.com/blah"
+        filepath = generator.generate('cve-2025-33053', params={'callback_url': callback_url})
+
+        self.assertTrue(os.path.exists(filepath))
+        self.assertTrue(filepath.startswith(os.path.abspath(self.test_output_dir)))
+        self.assertTrue(filepath.endswith('.html'))
+
+        with open(filepath, 'r', encoding='utf-8') as f:
+            content = f.read()
+        self.assertIn("CVE-2025-33053 PoC", content)
+        self.assertIn(f'<img src="{callback_url}" />', content)
 
 if __name__ == '__main__':
     unittest.main()

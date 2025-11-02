@@ -50,9 +50,7 @@ class MainMenuScreen(Screen):
     def compose(self) -> ComposeResult:
         yield Header(name="Enhanced WebDAV Security Tester")
         yield Container(
-            Button("Configure Target", id="configure_target", variant="primary"),
-            Button("Select Tests", id="select_tests", variant="primary"),
-            Button("Run Tests", id="run_tests", variant="primary"),
+            Button("Start Attack", id="start_attack", variant="primary"),
             Button("View Reports", id="view_reports", variant="primary"),
             Button("Generate Config", id="generate_config", variant="primary"),
             Button("Vector Generator", id="vector_generator", variant="primary"),
@@ -63,12 +61,8 @@ class MainMenuScreen(Screen):
         yield Footer()
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
-        if event.button.id == "configure_target":
-            self.app.push_screen(ConfigureTargetScreen())
-        elif event.button.id == "select_tests":
-            self.app.push_screen(SelectTestsScreen())
-        elif event.button.id == "run_tests":
-            self.app.push_screen(RunTestsScreen())
+        if event.button.id == "start_attack":
+            self.app.push_screen(AttackScreen())
         elif event.button.id == "view_reports":
             self.app.push_screen(ViewReportsScreen())
         elif event.button.id == "generate_config":
@@ -83,68 +77,172 @@ class MainMenuScreen(Screen):
     def action_quit_app(self) -> None:
         self.app.exit()
 
-class ConfigureTargetScreen(Screen):
+class AttackScreen(Screen):
     BINDINGS = [("escape", "pop_screen", "Back")]
 
+    class AvailableTestsMessage(Message):
+        def __init__(self, tests: list[str]) -> None:
+            self.tests = tests
+            super().__init__()
+
+    class TestStatusMessage(Message):
+        def __init__(self, line: str) -> None:
+            self.line = line
+            super().__init__()
+
+    class AllTestsCompleteMessage(Message):
+        def __init__(self, final_report_path: str | None) -> None:
+            self.final_report_path = final_report_path
+            super().__init__()
+
+    def __init__(self, name: str | None = None, id: str | None = None, classes: str | None = None) -> None:
+        super().__init__(name, id, classes)
+        self._loading_indicator: LoadingIndicator | None = None
+        self._selection_list: SelectionList[str] | None = None
+        self._log_widget: RichLog | None = None
+        self._is_running_tests = False
+
     def compose(self) -> ComposeResult:
-        yield Header(name="Configure Target Server")
-        with VerticalScroll(id="config_form"):
-            yield Label("WebDAV URL:")
-            yield Input(
-                placeholder="https://example.com/webdav",
-                id="url_input",
-                value=self.app.target_config.url
-            )
-            yield Label("Username (optional):")
-            yield Input(
-                placeholder="user",
-                id="username_input",
-                value=self.app.target_config.username or ""
-            )
-            yield Label("Password (optional):")
-            yield Input(
-                placeholder="password",
-                password=True,
-                id="password_input",
-                value=self.app.target_config.password or ""
-            )
-            yield Label("Timeout (seconds):")
-            yield Input(
-                placeholder="30.0",
-                id="timeout_input",
-                validators=[Number(minimum=1.0)],
-                value=str(self.app.target_config.timeout)
-            )
-            yield Static("Verify SSL Certificate:")
-            yield Switch(id="verify_ssl_switch", value=self.app.target_config.verify_ssl)
-            yield Button("Save Configuration", id="save_config", variant="success")
+        yield Header(name="Unified Attack Screen")
+        with Horizontal(id="attack_layout"):
+            with VerticalScroll(id="target_config_panel"):
+                yield Label("WebDAV URL:")
+                yield Input(placeholder="https://example.com/webdav", id="url_input", value=self.app.target_config.url)
+                yield Label("Username (optional):")
+                yield Input(placeholder="user", id="username_input", value=self.app.target_config.username or "")
+                yield Label("Password (optional):")
+                yield Input(placeholder="password", password=True, id="password_input", value=self.app.target_config.password or "")
+                yield Label("Timeout (seconds):")
+                yield Input(placeholder="30.0", id="timeout_input", validators=[Number(minimum=1.0)], value=str(self.app.target_config.timeout))
+                yield Static("Verify SSL Certificate:")
+                yield Switch(id="verify_ssl_switch", value=self.app.target_config.verify_ssl)
+            with VerticalScroll(id="test_selection_panel"):
+                yield Static("Available Tests:")
+                self._loading_indicator = LoadingIndicator()
+                yield self._loading_indicator
+                yield Button("Run Selected Tests", id="run_tests_button", variant="success", disabled=True)
+            with VerticalScroll(id="output_panel"):
+                yield Static("Live Output:")
+                self._log_widget = RichLog(id="test_run_log", wrap=True, highlight=True, markup=True)
+                yield self._log_widget
         yield Footer()
 
+    def on_mount(self) -> None:
+        self.run_worker(self._fetch_available_tests, thread=True)
+
+    @work(thread=True)
+    def _fetch_available_tests(self) -> None:
+        worker = get_current_worker()
+        if not worker.is_cancelled:
+            if _ewt_tester_for_listing:
+                try:
+                    available_tests = _ewt_tester_for_listing.get_all_available_tests()
+                    self.post_message(self.AvailableTestsMessage(available_tests))
+                except Exception as e:
+                    self.app.notify(f"Error fetching tests: {e}", severity="error", timeout=10)
+                    self.post_message(self.AvailableTestsMessage([]))
+            else:
+                self.app.notify("Test runner not available.", severity="error", timeout=5)
+                self.post_message(self.AvailableTestsMessage([]))
+
+    async def on_attack_screen_available_tests_message(self, message: AvailableTestsMessage) -> None:
+        if self._loading_indicator:
+            await self._loading_indicator.remove()
+            self._loading_indicator = None
+
+        if not message.tests:
+            await self.query_one("#test_selection_panel").mount(Static("No tests available or error loading tests.", id="no_tests_message"))
+            return
+
+        selections = [Selection(test_id_str, test_id_str, False) for test_id_str in message.tests]
+        self._selection_list = SelectionList[str](*selections, id="test_selection_list")
+        await self.query_one("#test_selection_panel").mount(self._selection_list, before="#run_tests_button")
+        self.query_one("#run_tests_button", Button).disabled = False
+
     def on_button_pressed(self, event: Button.Pressed) -> None:
-        if event.button.id == "save_config":
-            url_input = self.query_one("#url_input", Input)
-            username_input = self.query_one("#username_input", Input)
-            password_input = self.query_one("#password_input", Input)
-            timeout_input = self.query_one("#timeout_input", Input)
-            verify_ssl_switch = self.query_one("#verify_ssl_switch", Switch)
+        if event.button.id == "run_tests_button" and not self._is_running_tests:
+            self._update_target_config()
 
-            self.app.target_config.url = url_input.value
-            self.app.target_config.username = username_input.value if username_input.value else None
-            self.app.target_config.password = password_input.value if password_input.value else None
+            if not self.app.target_config.url:
+                self.app.notify("Target URL is required.", severity="error", timeout=5)
+                return
 
-            try:
-                self.app.target_config.timeout = float(timeout_input.value)
-            except ValueError:
-                self.app.target_config.timeout = 30.0
-                if timeout_input.is_mounted:
-                    timeout_input.value = "30.0"
-                self.app.bell()
+            if not self._selection_list or not self._selection_list.selected:
+                self.app.notify("No tests selected.", severity="error", timeout=5)
+                return
 
-            self.app.target_config.verify_ssl = verify_ssl_switch.value
-            self.app.notify("Configuration saved!", severity="information", timeout=3)
-            self.app.pop_screen()
+            self.app.selected_tests = list(self._selection_list.selected)
+            self._is_running_tests = True
+            self.query_one("#run_tests_button", Button).disabled = True
+            self._log_widget.clear()
+            self._log_widget.write("[cyan]Starting test execution...[/cyan]")
+            self.run_worker(self._execute_tests_worker, exclusive=True)
+
+    def _update_target_config(self):
+        self.app.target_config.url = self.query_one("#url_input", Input).value
+        self.app.target_config.username = self.query_one("#username_input", Input).value or None
+        self.app.target_config.password = self.query_one("#password_input", Input).value or None
+        try:
+            self.app.target_config.timeout = float(self.query_one("#timeout_input", Input).value)
+        except (ValueError, TypeError):
+            self.app.target_config.timeout = 30.0
+        self.app.target_config.verify_ssl = self.query_one("#verify_ssl_switch", Switch).value
+
+    @work(thread=True)
+    def _execute_tests_worker(self) -> None:
+        if _ewt_tester_for_listing is None:
+            self.post_message(self.TestStatusMessage("[bold red]Error: Core testing module not loaded.[/bold red]"))
+            self.post_message(self.AllTestsCompleteMessage(None))
+            return
+
+        try:
+            current_target_config = {
+                'webdav_url': self.app.target_config.url,
+                'username': self.app.target_config.username,
+                'password': self.app.target_config.password,
+                'timeout': self.app.target_config.timeout,
+                'verify_ssl': self.app.target_config.verify_ssl,
+                'output_dir': './ewt_tui_output/payloads',
+                'report_dir': './ewt_tui_output/reports',
+                'log_level': "INFO"
+            }
+            os.makedirs(current_target_config['output_dir'], exist_ok=True)
+            os.makedirs(current_target_config['report_dir'], exist_ok=True)
+
+            tester = WebDAVSecurityTester(config=current_target_config)
+
+            for test_id in self.app.selected_tests:
+                file_type, payload_name = test_id.split('/', 1)
+                self.post_message(self.TestStatusMessage(f"[magenta]Running test: {test_id}...[/magenta]"))
+                result = tester.run_test(file_type, payload_name, params={})
+                status_color = "green" if result['status'] == 'SUCCESS' else "red"
+                self.post_message(self.TestStatusMessage(f"  Result: [{status_color}]{result['status']}[/{status_color}]"))
+
+            report_path = tester.generate_report()
+            self.post_message(self.AllTestsCompleteMessage(report_path))
+        except Exception as e:
+            self.post_message(self.TestStatusMessage(f"[bold red]Critical error in test worker: {e}[/bold red]"))
+            self.post_message(self.AllTestsCompleteMessage(None))
+
+    async def on_attack_screen_test_status_message(self, message: TestStatusMessage) -> None:
+        if self._log_widget:
+            self._log_widget.write(message.line)
+
+    async def on_attack_screen_all_tests_complete_message(self, message: AllTestsCompleteMessage) -> None:
+        if self._log_widget:
+            if message.final_report_path:
+                self._log_widget.write(f"[bold green]All tests complete! Report generated: {message.final_report_path}[/bold green]")
+            else:
+                self._log_widget.write("[bold red]All tests complete, but report generation failed.[/bold red]")
+
+        self.query_one("#run_tests_button", Button).disabled = False
+        self._is_running_tests = False
+        self.app.notify("Test run finished.", severity="information", timeout=5)
 
     def action_pop_screen(self) -> None:
+        if self._is_running_tests:
+            self.app.notify("Tests are currently running.", severity="warning", timeout=3)
+            return
         self.app.pop_screen()
 
 class VectorGenScreen(Screen):
@@ -186,73 +284,6 @@ class VectorGenScreen(Screen):
             output = f.getvalue()
 
             log_widget.write(output)
-
-    def action_pop_screen(self) -> None:
-        self.app.pop_screen()
-
-class SelectTestsScreen(Screen):
-    BINDINGS = [("escape", "pop_screen", "Back"), ("s", "save_selection", "Save")]
-
-    class AvailableTestsMessage(Message):
-        """Message to pass available tests from worker to screen."""
-        def __init__(self, tests: list[str]) -> None:
-            self.tests = tests
-            super().__init__()
-
-    def __init__(self, name: str | None = None, id: str | None = None, classes: str | None = None) -> None:
-        super().__init__(name, id, classes)
-        self._loading_indicator: LoadingIndicator | None = None
-        self._selection_list: SelectionList[str] | None = None
-
-    def compose(self) -> ComposeResult:
-        yield Header(name="Select Tests")
-        self._loading_indicator = LoadingIndicator()
-        yield self._loading_indicator
-        yield Footer()
-
-    def on_mount(self) -> None:
-        """Fetch available tests when the screen is mounted."""
-        self.run_worker(self._fetch_available_tests, thread=True)
-
-    @work(thread=True)
-    def _fetch_available_tests(self) -> None:
-        """Worker to fetch available tests."""
-        worker = get_current_worker()
-        if not worker.is_cancelled:
-            if _ewt_tester_for_listing:
-                try:
-                    available_tests = _ewt_tester_for_listing.get_all_available_tests()
-                    self.post_message(self.AvailableTestsMessage(available_tests))
-                except Exception as e:
-                    self.app.notify(f"Error fetching tests: {e}", severity="error", timeout=10)
-                    self.post_message(self.AvailableTestsMessage([]))
-            else:
-                self.app.notify("Test runner not available.", severity="error", timeout=5)
-                self.post_message(self.AvailableTestsMessage([]))
-
-    async def on_select_tests_screen_available_tests_message(self, message: AvailableTestsMessage) -> None:
-        """Handle the message containing the available tests."""
-        if self._loading_indicator:
-            await self._loading_indicator.remove()
-            self._loading_indicator = None
-
-        if not message.tests:
-            await self.mount(Static("No tests available or error loading tests.", id="no_tests_message"))
-            return
-
-        selections = []
-        for test_id_str in message.tests:
-            is_selected = test_id_str in self.app.selected_tests
-            selections.append(Selection(test_id_str, test_id_str, is_selected))
-
-        self._selection_list = SelectionList[str](*selections, id="test_selection_list")
-        await self.mount(self._selection_list)
-
-    def action_save_selection(self) -> None:
-        if self._selection_list:
-            self.app.selected_tests = list(self._selection_list.selected)
-            self.app.notify(f"{len(self.app.selected_tests)} tests selected.", severity="information", timeout=3)
-        self.app.pop_screen()
 
     def action_pop_screen(self) -> None:
         self.app.pop_screen()
@@ -522,142 +553,6 @@ class ViewReportsScreen(Screen):
             await self.mount(self._report_files_list)
 
     def action_pop_screen(self) -> None:
-        self.app.pop_screen()
-
-class RunTestsScreen(Screen):
-    BINDINGS = [("escape", "pop_screen", "Back")]
-
-    class TestStatusMessage(Message):
-        def __init__(self, line: str) -> None:
-            self.line = line
-            super().__init__()
-
-    class AllTestsCompleteMessage(Message):
-        def __init__(self, final_report_path: str | None) -> None:
-            self.final_report_path = final_report_path
-            super().__init__()
-
-    def __init__(self, name: str | None = None, id: str | None = None, classes: str | None = None) -> None:
-        super().__init__(name, id, classes)
-        self._log_widget: RichLog | None = None
-        self._start_button: Button | None = None
-        self._is_running_tests = False
-
-    def compose(self) -> ComposeResult:
-        yield Header(name="Run Tests")
-        self._start_button = Button("Start Selected Tests", id="start_tests_button", variant="success")
-        yield self._start_button
-        self._log_widget = RichLog(id="test_run_log", wrap=True, highlight=True, markup=True)
-        yield self._log_widget
-        yield Footer()
-
-    def on_mount(self) -> None:
-        if not self.app.selected_tests:
-            self._log_widget.write("[yellow]No tests selected. Please go to 'Select Tests' first.[/yellow]")
-            self._start_button.disabled = True
-        elif not self.app.target_config.url:
-            self._log_widget.write("[yellow]Target URL not configured. Please go to 'Configure Target' first.[/yellow]")
-            self._start_button.disabled = True
-        else:
-            self._log_widget.write(f"Ready to run {len(self.app.selected_tests)} selected tests on [blue]{self.app.target_config.url}[/blue].")
-            self._log_widget.write("Press 'Start Selected Tests' to begin.")
-
-    @work(thread=True)
-    def _execute_tests_worker(self) -> None:
-        if _ewt_tester_for_listing is None:
-            self.post_message(self.TestStatusMessage("[bold red]Error: Core testing module not loaded.[/bold red]"))
-            self.post_message(self.AllTestsCompleteMessage(None))
-            return
-
-        try:
-            current_target_config = {
-                'webdav_url': self.app.target_config.url,
-                'username': self.app.target_config.username,
-                'password': self.app.target_config.password,
-                'timeout': self.app.target_config.timeout,
-                'verify_ssl': self.app.target_config.verify_ssl,
-                'output_dir': './ewt_tui_output/payloads',
-                'report_dir': './ewt_tui_output/reports',
-                'log_level': "INFO"
-            }
-            os.makedirs(current_target_config['output_dir'], exist_ok=True)
-            os.makedirs(current_target_config['report_dir'], exist_ok=True)
-
-            tester = WebDAVSecurityTester(config=current_target_config)
-            self.post_message(self.TestStatusMessage(f"[cyan]Initializing test run against {tester.config['webdav_url']}...[/cyan]"))
-            tests_to_run_configs = []
-            for test_id_str in self.app.selected_tests:
-                file_type, payload_name = test_id_str.split('/', 1)
-                tests_to_run_configs.append({
-                    'file_type': file_type,
-                    'payload_name': payload_name,
-                    'params': {}
-                })
-            if not tests_to_run_configs:
-                self.post_message(self.TestStatusMessage("[yellow]No tests to run based on selection.[/yellow]"))
-                self.post_message(self.AllTestsCompleteMessage(None))
-                return
-
-            total_tests = len(tests_to_run_configs)
-            for i, test_config in enumerate(tests_to_run_configs):
-                self.post_message(self.TestStatusMessage(
-                    f"[magenta]Running test {i+1}/{total_tests}: {test_config['file_type']}/{test_config['payload_name']}...[/magenta]"
-                ))
-                try:
-                    result = tester.run_test(
-                        file_type=test_config['file_type'],
-                        payload_name=test_config['payload_name'],
-                        params=test_config.get('params', {}),
-                        remote_target_dir=f"ewt_tui_run_{datetime.datetime.now().strftime('%Y%m%d%H%M%S')}"
-                    )
-                    status_color = "green" if result['status'] == 'SUCCESS' else "red"
-                    self.post_message(self.TestStatusMessage(
-                        f"  Result: [{status_color}]{result['status']}[/{status_color}] - "
-                        f"Upload: {result['upload_success']}, Verify: {result['verify_get_success']}, Match: {result['content_match']}"
-                    ))
-                    if result.get('error_message'):
-                        self.post_message(self.TestStatusMessage(f"  [yellow]Details: {result['error_message']}[/yellow]"))
-                except Exception as e:
-                    self.post_message(self.TestStatusMessage(f"  [bold red]Error running test {test_config['file_type']}/{test_config['payload_name']}: {e}[/bold red]"))
-
-            self.post_message(self.TestStatusMessage("[cyan]All selected tests processed. Generating report...[/cyan]"))
-            report_path = tester.generate_report(report_filename_base="EWT_TUI_Report")
-            self.post_message(self.AllTestsCompleteMessage(report_path))
-        except Exception as e:
-            self.app.notify(f"Worker error: {e}", severity="error", timeout=10)
-            self.post_message(self.TestStatusMessage(f"[bold red]Critical error in test worker: {e}[/bold red]"))
-            self.post_message(self.AllTestsCompleteMessage(None))
-
-    def on_button_pressed(self, event: Button.Pressed) -> None:
-        if event.button.id == "start_tests_button" and not self._is_running_tests:
-            if not self.app.selected_tests or not self.app.target_config.url:
-                self.app.notify("Configuration or test selection is missing.", severity="error", timeout=5)
-                return
-            self._is_running_tests = True
-            self._start_button.disabled = True
-            self._log_widget.clear()
-            self._log_widget.write("[cyan]Starting test execution...[/cyan]")
-            self.run_worker(self._execute_tests_worker, exclusive=True)
-
-    async def on_run_tests_screen_test_status_message(self, message: TestStatusMessage) -> None:
-        if self._log_widget:
-            self._log_widget.write(message.line)
-
-    async def on_run_tests_screen_all_tests_complete_message(self, message: AllTestsCompleteMessage) -> None:
-        if self._log_widget:
-            if message.final_report_path:
-                self._log_widget.write(f"[bold green]All tests complete! Report generated: {message.final_report_path}[/bold green]")
-            else:
-                self._log_widget.write("[bold red]All tests complete, but report generation failed or was skipped.[/bold red]")
-        if self._start_button:
-            self._start_button.disabled = False
-        self._is_running_tests = False
-        self.app.notify("Test run finished.", severity="information", timeout=5)
-
-    def action_pop_screen(self) -> None:
-        if self._is_running_tests:
-            self.app.notify("Tests are currently running.", severity="warning", timeout=3)
-            return
         self.app.pop_screen()
 
 
