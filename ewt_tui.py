@@ -1,4 +1,4 @@
-from textual.app import App, ComposeResult, RenderResult
+from textual.app import App, ComposeResult
 from textual.containers import Container, VerticalScroll, Horizontal
 from textual.widgets import Header, Footer, Button, Static, Placeholder, Input, Label, Switch, LoadingIndicator, SelectionList, RichLog, DataTable
 from textual.widgets.selection_list import Selection
@@ -251,6 +251,11 @@ class VectorGenScreen(Screen):
     def compose(self) -> ComposeResult:
         yield Header(name="Vector Generation Wizard")
         with VerticalScroll(id="vector_gen_form"):
+            yield Label("Payload Type:")
+            yield SelectionList[str](
+                Selection("CVE-2025-33053", "cve_2025_33053", True),
+                id="payload_type_selection"
+            )
             yield Label("Payload Path:")
             yield Input(placeholder="/path/to/payload.exe", id="payload_path_input")
             yield Label("Decoy Document Path:")
@@ -266,14 +271,17 @@ class VectorGenScreen(Screen):
             payload_path = self.query_one("#payload_path_input", Input).value
             decoy_path = self.query_one("#decoy_path_input", Input).value
             c2_url = self.query_one("#c2_url_input", Input).value
+            payload_type_selection = self.query_one("#payload_type_selection", SelectionList)
+            payload_type = payload_type_selection.selected[0] if payload_type_selection.selected else None
+
             log_widget = self.query_one("#vector_gen_log", RichLog)
             log_widget.clear()
 
-            if not all([payload_path, decoy_path, c2_url]):
+            if not all([payload_path, decoy_path, c2_url, payload_type]):
                 log_widget.write("[red]Error: All fields are required.[/red]")
                 return
 
-            log_widget.write("[yellow]Generating attack package...[/yellow]")
+            log_widget.write(f"[yellow]Generating '{payload_type}' attack package...[/yellow]")
 
             import io
             from contextlib import redirect_stdout

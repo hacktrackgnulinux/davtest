@@ -9,6 +9,7 @@ from payload_generator import PayloadGenerator # Though not directly used, good 
 from svg_payload_generator import SVGPayloadGenerator
 from css_payload_generator import CSSPayloadGenerator
 from exploit_payload_generator import ExploitPayloadGenerator
+from url_payload_generator import URLPayloadGenerator
 from webdav_client import WebDAVClient
 
 # Configure a logger for this module
@@ -57,6 +58,7 @@ class WebDAVSecurityTester:
         self.svg_generator = SVGPayloadGenerator(config=generator_config)
         self.css_generator = CSSPayloadGenerator(config=generator_config)
         self.exploit_generator = ExploitPayloadGenerator(config=generator_config)
+        self.url_generator = URLPayloadGenerator(config=generator_config)
 
         self.results = []
         logger.info(f"WebDAVSecurityTester initialized for target: {config['webdav_url']}")
@@ -113,6 +115,8 @@ class WebDAVSecurityTester:
                 generator = self.css_generator
             elif file_type == 'exploit':
                 generator = self.exploit_generator
+            elif file_type == 'url':
+                generator = self.url_generator
             else:
                 raise ValueError(f"Unsupported file type for testing: {file_type}")
 
@@ -331,6 +335,8 @@ class WebDAVSecurityTester:
         for pt in self.css_generator.get_available_payloads():
             tests.append(f"css/{pt}")
         tests.append("exploit/cve-2025-33053")
+        for pt in self.url_generator.get_available_payloads():
+            tests.append(f"url/{pt}")
         return tests
 
 
