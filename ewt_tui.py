@@ -15,7 +15,10 @@ import os # For path operations in ViewReportsScreen
 try:
     from webdav_security_tester import WebDAVSecurityTester
     from webdav_server import DAVServer
-    from ewt_cli import generate_attack_package
+    from ewt_cli import generate_attack_package, auto_attack
+    from nmap_scanner import NmapScanner
+    from cve_lookup import CVELookup
+    from payload_mapper import PayloadMapper
     # We need a "dummy" config for WebDAVSecurityTester to initialize for get_all_available_tests
     # This config won't be used for actual connections, just for listing tests.
     temp_tester_config = {
@@ -56,6 +59,7 @@ class MainMenuScreen(Screen):
             Button("View Reports", id="view_reports", variant="primary"),
             Button("Generate Config", id="generate_config", variant="primary"),
             Button("Vector Generator", id="vector_generator", variant="primary"),
+            Button("Auto Attack", id="auto_attack", variant="primary"),
             Button("WebDAV Server", id="webdav_server", variant="primary"),
             Button("Quit", id="quit_app_button", variant="error"),
             id="main_menu_buttons"
@@ -75,6 +79,8 @@ class MainMenuScreen(Screen):
             self.app.push_screen(GenerateConfigScreen())
         elif event.button.id == "vector_generator":
             self.app.push_screen(VectorGenScreen())
+        elif event.button.id == "auto_attack":
+            self.app.push_screen(AutoAttackScreen())
         elif event.button.id == "webdav_server":
             self.app.push_screen(DAVServerScreen())
         elif event.button.id == "quit_app_button":
@@ -143,6 +149,62 @@ class ConfigureTargetScreen(Screen):
             self.app.target_config.verify_ssl = verify_ssl_switch.value
             self.app.notify("Configuration saved!", severity="information", timeout=3)
             self.app.pop_screen()
+
+    def action_pop_screen(self) -> None:
+        self.app.pop_screen()
+
+
+class AutoAttackScreen(Screen):
+    BINDINGS = [("escape", "pop_screen", "Back")]
+
+    def compose(self) -> ComposeResult:
+        yield Header(name="Auto Attack")
+        with VerticalScroll(id="auto_attack_form"):
+            yield Label("Target IP/Hostname:")
+            yield Input(placeholder="127.0.0.1", id="target_input")
+            yield Button("Start Scan", id="start_scan_button", variant="success")
+            yield RichLog(id="auto_attack_log", wrap=True)
+        yield Footer()
+
+    @work(thread=True)
+    def _run_auto_attack(self, target: str) -> None:
+        """Worker to run the auto-attack process."""
+        log_widget = self.query_one("#auto_attack_log", RichLog)
+        log_widget.clear()
+        log_widget.write(f"[yellow]Starting auto-attack on target: {target}...[/yellow]")
+
+        # This is a simplified representation of the auto_attack logic from the CLI.
+        # A real implementation would need to handle the output and errors more gracefully.
+        import io
+        from contextlib import redirect_stdout
+
+        f = io.StringIO()
+        with redirect_stdout(f):
+            # We need to create a dummy args object to pass to the auto_attack function.
+            class Args:
+                pass
+            args = Args()
+            args.target = target
+            args.url = self.app.target_config.url
+            args.username = self.app.target_config.username
+            args.password = self.app.target_config.password
+            args.timeout = self.app.target_config.timeout
+            args.verify_ssl = self.app.target_config.verify_ssl
+            args.output_dir = './ewt_tui_output'
+            args.report_dir = './ewt_tui_output/reports'
+            args.log_level = 'INFO'
+            auto_attack(args)
+        output = f.getvalue()
+
+        log_widget.write(output)
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "start_scan_button":
+            target = self.query_one("#target_input", Input).value
+            if not target:
+                self.query_one("#auto_attack_log", RichLog).write("[red]Error: Target is required.[/red]")
+                return
+            self.run_worker(self._run_auto_attack, target)
 
     def action_pop_screen(self) -> None:
         self.app.pop_screen()
