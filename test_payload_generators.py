@@ -8,6 +8,7 @@ import time
 from payload_generator import PayloadGenerator
 from svg_payload_generator import SVGPayloadGenerator
 from css_payload_generator import CSSPayloadGenerator
+from exploit_payload_generator import ExploitPayloadGenerator
 from url_payload_generator import URLPayloadGenerator
 
 class TestPayloadGeneratorBase(unittest.TestCase):
@@ -62,6 +63,8 @@ class TestPayloadGeneratorBase(unittest.TestCase):
 
         filepath = generator.save_payload(filename, content)
 
+feature-improve-polymorphic-engine
+        self.assertEqual(filepath, os.path.abspath(os.path.join(self.test_output_dir, filename)))
         expected_path = os.path.abspath(os.path.join(self.test_output_dir, filename))
         self.assertEqual(filepath, expected_path)
         self.assertTrue(os.path.exists(filepath))
@@ -71,6 +74,15 @@ class TestPayloadGeneratorBase(unittest.TestCase):
 
     def test_save_payload_io_error(self):
         """Test save_payload with a non-writable directory (simulated)."""
+ feature-improve-polymorphic-engine
+        generator = self.MockImplGenerator(config={'output_dir': self.test_output_dir})
+        # Make the directory read-only
+        os.chmod(self.test_output_dir, 0o555)
+        with self.assertRaises(OSError):
+            generator.save_payload("test.txt", "content")
+        # Change permissions back to writable so tearDown can clean up
+        os.chmod(self.test_output_dir, 0o755)
+
         bad_output_dir_path = os.path.join(self.test_output_dir, "non_writable_dir_sim")
         os.makedirs(self.test_output_dir, exist_ok=True)
         with open(bad_output_dir_path, 'w') as f:
@@ -81,6 +93,7 @@ class TestPayloadGeneratorBase(unittest.TestCase):
         # Now, trying to save should fail with an IOError because the output dir is a file.
         with self.assertRaises(IOError):
             generator.save_payload("test.txt", "some content")
+master
 
 
 class TestSVGPayloadGenerator(unittest.TestCase):
@@ -166,6 +179,9 @@ class TestCSSPayloadGenerator(unittest.TestCase):
         with self.assertRaises(ValueError):
             generator.generate('non_existent_type')
 
+class TestExploitPayloadGenerator(unittest.TestCase):
+    test_output_dir = "./test_payload_output_exploit"
+
 
 class TestURLPayloadGenerator(unittest.TestCase):
     test_output_dir = "./test_payload_output_url"
@@ -178,6 +194,20 @@ class TestURLPayloadGenerator(unittest.TestCase):
         if os.path.exists(self.test_output_dir):
             shutil.rmtree(self.test_output_dir)
 
+    def test_generate_cve_2025_33053(self):
+        """Test generating the CVE-2025-33053 payload."""
+        generator = ExploitPayloadGenerator(config={'output_dir': self.test_output_dir})
+        callback_url = "http://my-test-callback.com/blah"
+        filepath = generator.generate('cve-2025-33053', params={'callback_url': callback_url})
+
+        self.assertTrue(os.path.exists(filepath))
+        self.assertTrue(filepath.startswith(os.path.abspath(self.test_output_dir)))
+        self.assertTrue(filepath.endswith('.html'))
+
+        with open(filepath, 'r', encoding='utf-8') as f:
+            content = f.read()
+        self.assertIn("CVE-2025-33053 PoC", content)
+        self.assertIn(f'<img src="{callback_url}" />', content)
     def test_generate_cve_2025_33053_url(self):
         """Test generating a CVE-2025-33053 .url payload."""
         generator = URLPayloadGenerator(config={'output_dir': self.test_output_dir})
