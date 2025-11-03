@@ -1,0 +1,13 @@
+# Python
+venv/
+__pycache__/
+*.pyc
+*.log
+
+# OS
+.DS_Store
+
+# LureCraft
+lures/
+lures_precommit_test/
+*.csv

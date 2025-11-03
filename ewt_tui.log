@@ -1,4 +1,0 @@
-Traceback (most recent call last):
-  File "/app/ewt_tui.py", line 1, in <module>
-    from textual.app import App, ComposeResult
-ModuleNotFoundError: No module named 'textual'

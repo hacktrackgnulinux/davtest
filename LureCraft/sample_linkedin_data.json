@@ -1,0 +1,27 @@
+[
+  {
+    "name": "Alice Anderson",
+    "title": "Software Engineer",
+    "company": "CyberCorp"
+  },
+  {
+    "name": "Bob Brown",
+    "title": "Project Manager",
+    "company": "Innovate Inc."
+  },
+  {
+    "name": "Charlie Clark",
+    "title": "Senior Security Analyst",
+    "company": "CyberCorp"
+  },
+  {
+    "name": "Diana Davis",
+    "title": "Data Scientist",
+    "company": "DataDriven Co"
+  },
+  {
+    "name": "Eve Evans",
+    "title": "Intern",
+    "company": "CyberCorp Solutions"
+  }
+]
