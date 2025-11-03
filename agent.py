@@ -89,8 +89,14 @@ def start_agent(host='0.0.0.0', port=8888, token=None, use_tls=False):
     print(f"[*] Starting C2 agent on {protocol}://{host}:{port}")
 
     if use_tls:
+        cert_path = 'cert.pem'
+        key_path = 'key.pem'
+        if not os.path.exists(cert_path) or not os.path.exists(key_path):
+            print(f"[!] TLS enabled, but '{cert_path}' or '{key_path}' not found.")
+            print("[!] Please generate the cert and key files to use TLS.")
+            return
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        context.load_cert_chain('cert.pem', 'key.pem')
+        context.load_cert_chain(cert_path, key_path)
         serve(app, host=host, port=port, ssl_context=context)
     else:
         serve(app, host=host, port=port)

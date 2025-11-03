@@ -38,6 +38,8 @@ try:
     # This instance is SOLELY for get_all_available_tests.
     # Actual test runs will use the TargetConfig from the UI.
     _ewt_tester_for_listing = WebDAVSecurityTester(config=temp_tester_config)
+    # Add CVEs to the listing instance.
+    _ewt_tester_for_listing.cve_generator = CVEPayloadGenerator()
 except ImportError:
     _ewt_tester_for_listing = None
     print("Error: webdav_security_tester.py not found or WebDAVSecurityTester could not be imported.")
