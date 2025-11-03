@@ -8,6 +8,8 @@ import time
 from shutil import copyfile
 import platform
 from LureCraft.snare.snare import Snare
+from LureCraft.lateral_movement.scanner import NetworkScanner
+from LureCraft.lateral_movement.artifact_finder import ArtifactFinder
 
 # Assuming other modules are in the same directory or PYTHONPATH
 from webdav_security_tester import WebDAVSecurityTester
@@ -146,6 +148,27 @@ def run_snare_checks(args):
     print(snare.to_json())
     print("--------------------------\n")
 
+def run_lateral_movement_scan(args):
+    """
+    Executes the lateral movement network scan.
+    """
+    logger.info(f"Starting network scan for lateral movement targets on subnet: {args.subnet}")
+    scanner = NetworkScanner()
+    results = scanner.scan_subnet(args.subnet)
+    print("\n--- Lateral Movement Network Scan Results ---")
+    print(json.dumps(results, indent=4))
+    print("-------------------------------------------\n")
+
+def run_artifact_finder(args):
+    """
+    Executes the lateral movement artifact finder.
+    """
+    logger.info("Searching for artifacts that could facilitate lateral movement...")
+    finder = ArtifactFinder()
+    finder.find_all()
+    print("\n--- Lateral Movement Artifact Finder Results ---")
+    print(finder.to_json())
+    print("----------------------------------------------\n")
 
 def main():
     """Main entry point for the Enhanced WebDAV Security Testing tool CLI."""
@@ -223,6 +246,14 @@ def main():
     snare_parser = subparsers.add_parser("snare", help="Run post-exploitation checks for local privilege escalation.")
     snare_parser.add_argument("--dev-mode", action="store_true", help="Force mock data for testing, even on Windows.")
 
+    # --- Lateral Movement Command ---
+    lat_parser = subparsers.add_parser("lateral-movement", help="Tools for lateral movement.")
+    lat_subparsers = lat_parser.add_subparsers(dest="lat_command", help="Lateral movement commands")
+    lat_subparsers.required = True
+    scan_parser = lat_subparsers.add_parser("scan-network", help="Scan the local network for targets.")
+    scan_parser.add_argument("--subnet", required=True, help="The subnet to scan (e.g., 192.168.1.0/24).")
+    find_parser = lat_subparsers.add_parser("find-artifacts", help="Find artifacts for lateral movement.")
+
     # --- Auto-Attack Command ---
     auto_attack_parser = subparsers.add_parser("auto-attack", help="Automatically scan a target, find vulnerabilities, and generate payloads.")
     auto_attack_parser.add_argument('--target', required=True, help='The target IP address or hostname to scan.')
@@ -244,6 +275,13 @@ def main():
 
     if args.command == "snare":
         run_snare_checks(args)
+        sys.exit(0)
+
+    if args.command == "lateral-movement":
+        if args.lat_command == "scan-network":
+            run_lateral_movement_scan(args)
+        elif args.lat_command == "find-artifacts":
+            run_artifact_finder(args)
         sys.exit(0)
 
     if args.command == "serve":
