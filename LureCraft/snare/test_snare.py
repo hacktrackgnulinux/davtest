@@ -21,6 +21,12 @@ class TestSnare(unittest.TestCase):
         self.assertEqual(len(results["weak_service_permissions"]), 1)
         self.assertEqual(results["weak_service_permissions"][0]["service_name"], "Another Vulnerable Service")
         self.assertIn("BUILTIN\\Users have dangerous permissions", results["weak_service_permissions"][0]["permissions"])
+        self.assertEqual(len(results["insecure_service_executable_permissions"]), 1)
+        self.assertEqual(results["insecure_service_executable_permissions"][0]["service_name"], "WritableSvc")
+        self.assertEqual(len(results["stored_credentials"]), 1)
+        self.assertEqual(results["stored_credentials"][0]["file_path"], "C:\\unattend.xml")
+        self.assertEqual(len(results["writable_startup_applications"]), 1)
+        self.assertEqual(results["writable_startup_applications"][0]["application_name"], "WeakAppLauncher")
 
 if __name__ == '__main__':
     unittest.main()
