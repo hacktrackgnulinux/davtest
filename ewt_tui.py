@@ -10,6 +10,8 @@ from textual.message import Message
 
 import datetime # For RunTestsScreen worker
 import os # For path operations in ViewReportsScreen
+import platform # For Snare integration
+import json # For parsing Snare results
 
 # Attempt to import core components
 try:
@@ -19,6 +21,9 @@ try:
     from nmap_scanner import NmapScanner
     from cve_lookup import CVELookup
     from payload_mapper import PayloadMapper
+    from LureCraft.snare.snare import Snare
+    from LureCraft.lateral_movement.scanner import NetworkScanner
+    from LureCraft.lateral_movement.artifact_finder import ArtifactFinder
     # We need a "dummy" config for WebDAVSecurityTester to initialize for get_all_available_tests
     # This config won't be used for actual connections, just for listing tests.
     temp_tester_config = {
@@ -58,6 +63,7 @@ class MainMenuScreen(Screen):
             Button("Generate Config", id="generate_config", variant="primary"),
             Button("Vector Generator", id="vector_generator", variant="primary"),
             Button("Auto Attack", id="auto_attack", variant="primary"),
+            Button("Post-Exploitation", id="post_exploitation", variant="primary"),
             Button("WebDAV Server", id="webdav_server", variant="primary"),
             Button("Quit", id="quit_app_button", variant="error"),
             id="main_menu_buttons"
@@ -75,6 +81,8 @@ class MainMenuScreen(Screen):
             self.app.push_screen(VectorGenScreen())
         elif event.button.id == "auto_attack":
             self.app.push_screen(AutoAttackScreen())
+        elif event.button.id == "post_exploitation":
+            self.app.push_screen(PostExploitationScreen())
         elif event.button.id == "webdav_server":
             self.app.push_screen(DAVServerScreen())
         elif event.button.id == "quit_app_button":
@@ -82,6 +90,129 @@ class MainMenuScreen(Screen):
 
     def action_quit_app(self) -> None:
         self.app.exit()
+
+class PostExploitationScreen(Screen):
+    BINDINGS = [("escape", "pop_screen", "Back")]
+
+    class SnareResultsMessage(Message):
+        def __init__(self, results: dict) -> None:
+            self.results = results
+            super().__init__()
+
+    class LateralMovementResultsMessage(Message):
+        def __init__(self, results: dict, source: str) -> None:
+            self.results = results
+            self.source = source
+            super().__init__()
+
+    def __init__(self, name: str | None = None, id: str | None = None, classes: str | None = None) -> None:
+        super().__init__(name, id, classes)
+        self._results_table: DataTable[str] | None = None
+        self._loading_indicator: LoadingIndicator | None = None
+
+    def compose(self) -> ComposeResult:
+        yield Header(name="Post-Exploitation Toolkit")
+        with VerticalScroll(id="post_exploitation_layout"):
+            yield Static("Local Privilege Escalation", classes="panel_title")
+            yield Button("Run Snare (Local PE Checks)", id="run_snare_button", variant="success")
+
+            yield Static("Lateral Movement", classes="panel_title")
+            yield Label("Subnet to Scan:")
+            yield Input(placeholder="e.g., 192.168.1.0/24", id="subnet_input")
+            yield Button("Scan Network for Targets", id="scan_network_button", variant="primary")
+            yield Button("Find Local Artifacts", id="find_artifacts_button", variant="primary")
+
+            yield Static("Results:", classes="panel_title")
+            self._loading_indicator = LoadingIndicator(id="postex_loading")
+            self._loading_indicator.display = False # Hidden by default
+            yield self._loading_indicator
+            self._results_table = DataTable(id="postex_results_table")
+            self._results_table.add_column("Source", key="source")
+            self._results_table.add_column("Check Type", key="check_type")
+            self._results_table.add_column("Finding", key="finding")
+            yield self._results_table
+        yield Footer()
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if self._loading_indicator.display:
+            self.app.notify("A scan is already running.", severity="warning")
+            return
+
+        self._results_table.clear()
+        self._loading_indicator.display = True
+
+        if event.button.id == "run_snare_button":
+            self.run_worker(self._run_snare_worker, thread=True)
+        elif event.button.id == "scan_network_button":
+            subnet = self.query_one("#subnet_input", Input).value
+            if not subnet:
+                self.app.notify("Subnet is required for network scan.", severity="error")
+                self._loading_indicator.display = False
+                return
+            self.run_worker(self._run_network_scan_worker, subnet, thread=True)
+        elif event.button.id == "find_artifacts_button":
+            self.run_worker(self._run_artifact_finder_worker, thread=True)
+
+    @work(thread=True)
+    def _run_snare_worker(self) -> None:
+        is_dev = platform.system() != "Windows"
+        snare = Snare(dev_mode=is_dev)
+        snare.run_checks()
+        results = json.loads(snare.to_json())
+        self.post_message(self.SnareResultsMessage(results))
+
+    @work(thread=True)
+    def _run_network_scan_worker(self, subnet: str) -> None:
+        scanner = NetworkScanner()
+        results = scanner.scan_subnet(subnet)
+        self.post_message(self.LateralMovementResultsMessage(results, "Network Scan"))
+
+    @work(thread=True)
+    def _run_artifact_finder_worker(self) -> None:
+        finder = ArtifactFinder()
+        finder.find_all()
+        results = json.loads(finder.to_json())
+        self.post_message(self.LateralMovementResultsMessage(results, "Artifact Finder"))
+
+    async def on_post_exploitation_screen_snare_results_message(self, message: SnareResultsMessage) -> None:
+        self._loading_indicator.display = False
+        results = message.results
+        if results.get("always_install_elevated"):
+            self._results_table.add_row("Snare", "AlwaysInstallElevated", "Registry keys are set to allow non-admins to install with SYSTEM privileges.", key="aie")
+        for item in results.get("unquoted_service_paths", []):
+            self._results_table.add_row("Snare", "Unquoted Service Path", f"Service '{item['service_name']}' has an unquoted path: {item['path']}", key=f"usp_{item['service_name']}")
+        for item in results.get("weak_service_permissions", []):
+            self._results_table.add_row("Snare", "Weak Service Permissions", f"Service '{item['service_name']}' has weak permissions: {item['permissions']}", key=f"wsp_{item['service_name']}")
+        for item in results.get("insecure_service_executable_permissions", []):
+            self._results_table.add_row("Snare", "Insecure Executable", f"Executable for '{item['service_name']}' is writable: {item['path']}", key=f"isep_{item['service_name']}")
+        for item in results.get("stored_credentials", []):
+            self._results_table.add_row("Snare", "Stored Credentials", f"Found credentials in '{item['file_path']}'. Value: {item['value']}", key=f"sc_{item['file_path']}")
+        for item in results.get("writable_startup_applications", []):
+            self._results_table.add_row("Snare", "Writable Startup App", f"Startup application '{item['application_name']}' is writable: {item['path']}", key=f"wsa_{item['application_name']}")
+
+        if not self._results_table.rows:
+            self.app.notify("Snare ran, but no vulnerabilities were found.", severity="information")
+
+    async def on_post_exploitation_screen_lateral_movement_results_message(self, message: LateralMovementResultsMessage) -> None:
+        self._loading_indicator.display = False
+        if message.source == "Network Scan":
+            for host, data in message.results.items():
+                if data.get("open_ports"):
+                    ports = ", ".join(map(str, data["open_ports"]))
+                    self._results_table.add_row("Network Scan", "Live Host", f"Host: {host} is up. Open ports: {ports}", key=f"net_{host}")
+        elif message.source == "Artifact Finder":
+            for key_path in message.results.get("ssh_keys", []):
+                self._results_table.add_row("Artifact Finder", "SSH Key", f"Found SSH private key: {key_path}", key=f"ssh_{key_path}")
+            for rdp_file in message.results.get("rdp_files", []):
+                self._results_table.add_row("Artifact Finder", "RDP File", f"Found RDP file: {rdp_file}", key=f"rdp_{rdp_file}")
+            for history_line in message.results.get("powershell_history", []):
+                self._results_table.add_row("Artifact Finder", "PS History", f"Suspicious history line: {history_line}", key=f"ps_{history_line[:20]}")
+
+        if not self._results_table.rows:
+            self.app.notify(f"{message.source} ran, but no results were found.", severity="information")
+
+    def action_pop_screen(self) -> None:
+        self.app.pop_screen()
 
 class AttackScreen(Screen):
     BINDINGS = [("escape", "pop_screen", "Back")]
@@ -362,8 +493,10 @@ class VectorGenScreen(Screen):
 class GenerateConfigScreen(Screen):
     BINDINGS = [("escape", "pop_screen", "Back"), ("ctrl+s", "save_config_json", "Save JSON")]
 
-    class AvailableTestsMessage(SelectTestsScreen.AvailableTestsMessage):
-        pass
+    class AvailableTestsMessage(Message):
+        def __init__(self, tests: list[str]) -> None:
+            self.tests = tests
+            super().__init__()
 
     def __init__(self, name: str | None = None, id: str | None = None, classes: str | None = None) -> None:
         super().__init__(name, id, classes)
