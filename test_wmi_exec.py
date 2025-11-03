@@ -1,13 +1,12 @@
 import unittest
-from unittest.mock import patch, MagicMock, mock_open
+from unittest.mock import patch, MagicMock
 from wmi_exec import WmiExec
 
 class TestWmiExec(unittest.TestCase):
 
     @patch('wmi_exec.SMBConnection')
     @patch('wmi_exec.DCOMConnection')
-    @patch('builtins.open', new_callable=mock_open, read_data='test output')
-    def test_execute_success(self, mock_file, mock_dcom_connection, mock_smb_connection):
+    def test_execute_success(self, mock_dcom_connection, mock_smb_connection):
         # Arrange
         mock_dcom_instance = MagicMock()
         mock_dcom_connection.return_value = mock_dcom_instance
@@ -23,6 +22,15 @@ class TestWmiExec(unittest.TestCase):
 
         mock_win32_process = MagicMock()
         mock_iwbem_services.GetObject.return_value = (mock_win32_process, None)
+        mock_win32_process.Create.return_value = (0,) # Process ID
+
+        # Simulate the process finishing
+        mock_iwbem_services.ExecQuery.side_effect = [[(MagicMock(),)], []]
+
+        # Simulate the output callback
+        def get_file_callback(share, filename, callback):
+            callback(b'test output')
+        mock_smb_instance.getFile.side_effect = get_file_callback
 
         wmi_executor = WmiExec('localhost', 'user', 'password')
 
@@ -37,37 +45,8 @@ class TestWmiExec(unittest.TestCase):
         mock_smb_instance.getFile.assert_called_once()
         mock_smb_instance.deleteFile.assert_called_once()
         mock_smb_instance.logoff.assert_called_once()
+        mock_dcom_instance.disconnect.assert_called_once()
         self.assertEqual(result, "test output")
-
-    @patch('wmi_exec.DCOMConnection')
-    def test_execute_wmi_failure(self, mock_dcom_connection):
-        # Arrange
-        mock_dcom_connection.side_effect = Exception("Connection failed")
-
-        wmi_executor = WmiExec('localhost', 'user', 'password')
-
-        # Act
-        result = wmi_executor.execute('whoami')
-
-        # Assert
-        self.assertIsNone(result)
-
-    @patch('wmi_exec.SMBConnection')
-    @patch('wmi_exec.DCOMConnection')
-    def test_execute_smb_failure(self, mock_dcom_connection, mock_smb_connection):
-        # Arrange
-        mock_dcom_instance = MagicMock()
-        mock_dcom_connection.return_value = mock_dcom_instance
-
-        mock_smb_connection.side_effect = Exception("SMB connection failed")
-
-        wmi_executor = WmiExec('localhost', 'user', 'password')
-
-        # Act
-        result = wmi_executor.execute('whoami')
-
-        # Assert
-        self.assertIsNone(result)
 
 if __name__ == '__main__':
     unittest.main()

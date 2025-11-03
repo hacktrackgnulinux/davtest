@@ -19,8 +19,6 @@ try:
     from nmap_scanner import NmapScanner
     from cve_lookup import CVELookup
     from payload_mapper import PayloadMapper
-    from wmi_exec import WmiExec
-    from spreading_engine import SpreadingEngine
     # We need a "dummy" config for WebDAVSecurityTester to initialize for get_all_available_tests
     # This config won't be used for actual connections, just for listing tests.
     temp_tester_config = {
@@ -60,8 +58,6 @@ class MainMenuScreen(Screen):
             Button("Generate Config", id="generate_config", variant="primary"),
             Button("Vector Generator", id="vector_generator", variant="primary"),
             Button("Auto Attack", id="auto_attack", variant="primary"),
-            Button("Lateral Movement", id="lateral_movement", variant="primary"),
-            Button("Autonomous Mode", id="autonomous_mode", variant="primary"),
             Button("WebDAV Server", id="webdav_server", variant="primary"),
             Button("Quit", id="quit_app_button", variant="error"),
             id="main_menu_buttons"
@@ -79,10 +75,6 @@ class MainMenuScreen(Screen):
             self.app.push_screen(VectorGenScreen())
         elif event.button.id == "auto_attack":
             self.app.push_screen(AutoAttackScreen())
-        elif event.button.id == "lateral_movement":
-            self.app.push_screen(LateralMovementScreen())
-        elif event.button.id == "autonomous_mode":
-            self.app.push_screen(AutonomousModeScreen())
         elif event.button.id == "webdav_server":
             self.app.push_screen(DAVServerScreen())
         elif event.button.id == "quit_app_button":
@@ -370,7 +362,7 @@ class VectorGenScreen(Screen):
 class GenerateConfigScreen(Screen):
     BINDINGS = [("escape", "pop_screen", "Back"), ("ctrl+s", "save_config_json", "Save JSON")]
 
-    class AvailableTestsMessage(AttackScreen.AvailableTestsMessage):
+    class AvailableTestsMessage(SelectTestsScreen.AvailableTestsMessage):
         pass
 
     def __init__(self, name: str | None = None, id: str | None = None, classes: str | None = None) -> None:
@@ -761,124 +753,6 @@ class EWTApp(App[None]):
         if self.dav_server_instance:
             self.dav_server_instance.server.stop()
         self.exit()
-
-
-class LateralMovementScreen(Screen):
-    BINDINGS = [("escape", "pop_screen", "Back")]
-
-    def compose(self) -> ComposeResult:
-        yield Header(name="Lateral Movement (WMI)")
-        with VerticalScroll(id="wmi_exec_form"):
-            yield Label("Target IP/Hostname:")
-            yield Input(placeholder="192.168.1.100", id="wmi_target_input")
-            yield Label("Username:")
-            yield Input(placeholder="administrator", id="wmi_username_input")
-            yield Label("Password:")
-            yield Input(placeholder="password", password=True, id="wmi_password_input")
-            yield Label("Hashes (LM:NT):")
-            yield Input(placeholder="aad3b435b51404eeaad3b435b51404ee:...", id="wmi_hashes_input")
-            yield Label("Command:")
-            yield Input(placeholder="whoami", id="wmi_command_input")
-            yield Button("Execute Command", id="wmi_execute_button", variant="success")
-            yield RichLog(id="wmi_exec_log", wrap=True)
-        yield Footer()
-
-    @work(thread=True)
-    def _run_wmi_exec(self, host, username, password, hashes, command):
-        """Worker to run the WMI execution."""
-        log_widget = self.query_one("#wmi_exec_log", RichLog)
-        log_widget.clear()
-        log_widget.write(f"[yellow]Executing command on {host}...[/yellow]")
-
-        try:
-            wmi_executor = WmiExec(host, username, password, hashes=hashes)
-            result = wmi_executor.execute(command)
-            if result:
-                log_widget.write(f"[green]Command executed successfully.[/green]")
-                log_widget.write(str(result))
-            else:
-                log_widget.write("[red]Command execution failed.[/red]")
-        except Exception as e:
-            log_widget.write(f"[red]Error: {e}[/red]")
-
-    def on_button_pressed(self, event: Button.Pressed) -> None:
-        if event.button.id == "wmi_execute_button":
-            host = self.query_one("#wmi_target_input", Input).value
-            username = self.query_one("#wmi_username_input", Input).value
-            password = self.query_one("#wmi_password_input", Input).value
-            hashes = self.query_one("#wmi_hashes_input", Input).value
-            command = self.query_one("#wmi_command_input", Input).value
-
-            if not all([host, username, command]):
-                self.query_one("#wmi_exec_log", RichLog).write("[red]Error: Host, username, and command are required.[/red]")
-                return
-
-            if not password and not hashes:
-                self.query_one("#wmi_exec_log", RichLog).write("[red]Error: Either a password or hashes must be provided.[/red]")
-                return
-
-            self.run_worker(self._run_wmi_exec, host, username, password, hashes, command)
-
-    def action_pop_screen(self) -> None:
-        self.app.pop_screen()
-
-
-class AutonomousModeScreen(Screen):
-    BINDINGS = [("escape", "pop_screen", "Back")]
-
-    def compose(self) -> ComposeResult:
-        yield Header(name="Autonomous Mode")
-        with VerticalScroll(id="autonomous_mode_form"):
-            yield Label("Initial Targets (comma-separated):")
-            yield Input(placeholder="192.168.1.1, 192.168.1.2", id="initial_targets_input")
-            yield Label("Initial Credentials (user:pass, one per line):")
-            yield Input(placeholder="admin:password123", id="credentials_input")
-            yield Button("Start Engine", id="start_engine_button", variant="success")
-            yield RichLog(id="autonomous_mode_log", wrap=True)
-        yield Footer()
-
-    @work(thread=True)
-    def _run_spreading_engine(self, initial_targets_str, credentials_str):
-        """Worker to run the spreading engine."""
-        log_widget = self.query_one("#autonomous_mode_log", RichLog)
-        log_widget.clear()
-
-        initial_targets = [target.strip() for target in initial_targets_str.split(',') if target.strip()]
-        if not initial_targets:
-            log_widget.write("[red]Error: No valid initial targets provided.[/red]")
-            return
-
-        log_widget.write(f"[yellow]Starting autonomous mode with initial targets: {', '.join(initial_targets)}...[/yellow]")
-
-        credentials = []
-        for line in credentials_str.splitlines():
-            if ":" in line:
-                username, password = line.split(":", 1)
-                credentials.append({'username': username, 'password': password})
-
-        if not credentials:
-            log_widget.write("[red]Error: No valid credentials provided.[/red]")
-            return
-
-        try:
-            engine = SpreadingEngine(initial_targets, credentials)
-            engine.start()
-        except Exception as e:
-            log_widget.write(f"[red]Error: {e}[/red]")
-
-    def on_button_pressed(self, event: Button.Pressed) -> None:
-        if event.button.id == "start_engine_button":
-            initial_targets_str = self.query_one("#initial_targets_input", Input).value
-            credentials_str = self.query_one("#credentials_input", Input).value
-
-            if not initial_targets_str:
-                self.query_one("#autonomous_mode_log", RichLog).write("[red]Error: Initial targets are required.[/red]")
-                return
-
-            self.run_worker(self._run_spreading_engine, initial_targets_str, credentials_str)
-
-    def action_pop_screen(self) -> None:
-        self.app.pop_screen()
 
 
 if __name__ == "__main__":
