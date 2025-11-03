@@ -21,9 +21,12 @@ try:
     from nmap_scanner import NmapScanner
     from cve_lookup import CVELookup
     from payload_mapper import PayloadMapper
+    from cve_payload_generator import CVEPayloadGenerator
     from LureCraft.snare.snare import Snare
     from LureCraft.lateral_movement.scanner import NetworkScanner
     from LureCraft.lateral_movement.artifact_finder import ArtifactFinder
+    from lolbins_engine import LOLBinsEngine
+    from c2_controller import C2Controller
     # We need a "dummy" config for WebDAVSecurityTester to initialize for get_all_available_tests
     # This config won't be used for actual connections, just for listing tests.
     temp_tester_config = {
@@ -38,6 +41,8 @@ try:
     # This instance is SOLELY for get_all_available_tests.
     # Actual test runs will use the TargetConfig from the UI.
     _ewt_tester_for_listing = WebDAVSecurityTester(config=temp_tester_config)
+    # Add CVEs to the listing instance.
+    _ewt_tester_for_listing.cve_generator = CVEPayloadGenerator()
 except ImportError:
     _ewt_tester_for_listing = None
     print("Error: webdav_security_tester.py not found or WebDAVSecurityTester could not be imported.")
@@ -105,10 +110,17 @@ class PostExploitationScreen(Screen):
             self.source = source
             super().__init__()
 
+    class LOLBinExecutionResultMessage(Message):
+        def __init__(self, results: dict) -> None:
+            self.results = results
+            super().__init__()
+
     def __init__(self, name: str | None = None, id: str | None = None, classes: str | None = None) -> None:
         super().__init__(name, id, classes)
         self._results_table: DataTable[str] | None = None
         self._loading_indicator: LoadingIndicator | None = None
+        self._lolbin_params_container: VerticalScroll | None = None
+        self._lolbin_selection_list: SelectionList[str] | None = None
 
     def compose(self) -> ComposeResult:
         yield Header(name="Post-Exploitation Toolkit")
@@ -121,6 +133,17 @@ class PostExploitationScreen(Screen):
             yield Input(placeholder="e.g., 192.168.1.0/24", id="subnet_input")
             yield Button("Scan Network for Targets", id="scan_network_button", variant="primary")
             yield Button("Find Local Artifacts", id="find_artifacts_button", variant="primary")
+
+            yield Static("LOLBins Execution", classes="panel_title")
+            lolbin_selections = []
+            if lolbins_engine:
+                for lolbin_name in lolbins_engine.get_available_lolbins():
+                    lolbin_selections.append(Selection(lolbin_name, lolbin_name))
+            self._lolbin_selection_list = SelectionList(*lolbin_selections, id="lolbin_selection")
+            yield self._lolbin_selection_list
+            self._lolbin_params_container = VerticalScroll(id="lolbin_params_container")
+            yield self._lolbin_params_container
+            yield Button("Execute LOLBin", id="execute_lolbin_button", variant="success")
 
             yield Static("Results:", classes="panel_title")
             self._loading_indicator = LoadingIndicator(id="postex_loading")
@@ -152,6 +175,45 @@ class PostExploitationScreen(Screen):
             self.run_worker(self._run_network_scan_worker, subnet, thread=True)
         elif event.button.id == "find_artifacts_button":
             self.run_worker(self._run_artifact_finder_worker, thread=True)
+        elif event.button.id == "execute_lolbin_button":
+            if not self._lolbin_selection_list.selected:
+                self.app.notify("No LOLBin selected.", severity="error")
+                self._loading_indicator.display = False
+                return
+
+            lolbin_name = self._lolbin_selection_list.selected[0]
+            params = {}
+            try:
+                for param_name in lolbins_engine.recipes[lolbin_name].get('params', []):
+                    param_input = self.query_one(f"#lolbin_param_{param_name}", Input)
+                    params[param_name] = param_input.value
+                self.run_worker(self._run_lolbin_worker, lolbin_name, params, thread=True)
+            except Exception as e:
+                self.app.notify(f"Error gathering LOLBin params: {e}", severity="error")
+                self._loading_indicator.display = False
+
+    async def on_selection_list_option_selected(self, event: SelectionList.OptionSelected) -> None:
+        if event.selection_list.id == "lolbin_selection":
+            await self._populate_lolbin_params(event.selection.value)
+
+    async def _populate_lolbin_params(self, lolbin_name: str) -> None:
+        if not lolbins_engine:
+            return
+
+        await self._lolbin_params_container.remove_children()
+
+        param_names = lolbins_engine.recipes[lolbin_name].get('params', [])
+        for param_name in param_names:
+            await self._lolbin_params_container.mount(Label(f"{param_name.replace('_', ' ').title()}:"))
+            await self._lolbin_params_container.mount(Input(placeholder=f"Enter {param_name}", id=f"lolbin_param_{param_name}"))
+
+    @work(thread=True)
+    def _run_lolbin_worker(self, lolbin_name: str, params: dict) -> None:
+        # This assumes a C2 controller is available.
+        # In a real scenario, you'd need to configure the target and token.
+        controller = C2Controller('http://127.0.0.1:8888', 'your-secret-token', verify=False)
+        results = controller.execute_lolbin(lolbin_name, params)
+        self.post_message(self.LOLBinExecutionResultMessage(results or {}))
 
     @work(thread=True)
     def _run_snare_worker(self) -> None:
@@ -210,6 +272,20 @@ class PostExploitationScreen(Screen):
 
         if not self._results_table.rows:
             self.app.notify(f"{message.source} ran, but no results were found.", severity="information")
+
+    async def on_post_exploitation_screen_l_o_l_bin_execution_result_message(self, message: LOLBinExecutionResultMessage) -> None:
+        self._loading_indicator.display = False
+        results = message.results
+        stdout = results.get("stdout", "")
+        stderr = results.get("stderr", "")
+        return_code = results.get("returncode", "N/A")
+
+        if stdout:
+            self._results_table.add_row("LOLBin", "STDOUT", stdout, key=f"lolbin_stdout_{len(stdout)}")
+        if stderr:
+            self._results_table.add_row("LOLBin", "STDERR", stderr, key=f"lolbin_stderr_{len(stderr)}")
+
+        self.app.notify(f"LOLBin execution finished with return code: {return_code}", severity="information")
 
     def action_pop_screen(self) -> None:
         self.app.pop_screen()

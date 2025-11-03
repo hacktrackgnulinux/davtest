@@ -63,8 +63,6 @@ class TestPayloadGeneratorBase(unittest.TestCase):
 
         filepath = generator.save_payload(filename, content)
 
-feature-improve-polymorphic-engine
-        self.assertEqual(filepath, os.path.abspath(os.path.join(self.test_output_dir, filename)))
         expected_path = os.path.abspath(os.path.join(self.test_output_dir, filename))
         self.assertEqual(filepath, expected_path)
         self.assertTrue(os.path.exists(filepath))
@@ -74,7 +72,6 @@ feature-improve-polymorphic-engine
 
     def test_save_payload_io_error(self):
         """Test save_payload with a non-writable directory (simulated)."""
- feature-improve-polymorphic-engine
         generator = self.MockImplGenerator(config={'output_dir': self.test_output_dir})
         # Make the directory read-only
         os.chmod(self.test_output_dir, 0o555)
@@ -93,7 +90,6 @@ feature-improve-polymorphic-engine
         # Now, trying to save should fail with an IOError because the output dir is a file.
         with self.assertRaises(IOError):
             generator.save_payload("test.txt", "some content")
-master
 
 
 class TestSVGPayloadGenerator(unittest.TestCase):

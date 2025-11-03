@@ -12,8 +12,14 @@ import platform
 from LureCraft.snare.snare import Snare
 from LureCraft.lateral_movement.scanner import NetworkScanner
 from LureCraft.lateral_movement.artifact_finder import ArtifactFinder
+from lolbins_engine import LOLBinsEngine
 
 app = Flask(__name__)
+try:
+    lolbins_engine = LOLBinsEngine()
+except FileNotFoundError:
+    print("[!] lolbins_recipes.json not found. LOLBins execution will not be available.")
+    lolbins_engine = None
 
 # This would be a secret token configured on the agent
 C2_TOKEN = "your-secret-token"
@@ -43,10 +49,6 @@ def run_in_background(target, *args, **kwargs):
 def run_snare():
     """Endpoint to run the Snare module."""
     snare = Snare(dev_mode=True)
-def run_snare():
-    """Endpoint to run the Snare module."""
-    # This is a simplified implementation. A real agent would handle job control.
-    snare = Snare(dev_mode=True) # Assuming dev_mode for testing
     snare.run_checks()
     return jsonify(json.loads(snare.to_json()))
 
@@ -70,6 +72,26 @@ def find_artifacts():
     finder.find_all()
     return jsonify(json.loads(finder.to_json()))
 
+@app.route('/commands/execute_lolbin', methods=['POST'])
+@token_required
+def execute_lolbin():
+    """Endpoint to execute a LOLBin command."""
+    if not lolbins_engine:
+        return jsonify({"error": "LOLBins engine is not available."}), 503
+
+    data = request.get_json()
+    if not data or 'lolbin_name' not in data or 'params' not in data:
+        return jsonify({"error": "Missing lolbin_name or params in request."}), 400
+
+    try:
+        command = lolbins_engine.generate_command(data['lolbin_name'], data['params'])
+        result = lolbins_engine.execute_command(command)
+        return jsonify(result)
+    except (ValueError, FileNotFoundError) as e:
+        return jsonify({"error": str(e)}), 400
+    except Exception as e:
+        return jsonify({"error": f"An unexpected error occurred: {str(e)}"}), 500
+
 @app.route('/c2/shutdown', methods=['POST'])
 @token_required
 def shutdown():
@@ -82,34 +104,6 @@ def shutdown():
     # Use a thread to avoid blocking the response
     threading.Thread(target=do_shutdown).start()
     return jsonify({"message": "Agent shutdown initiated."})
-@app.route('/c2/migrate', methods=['POST'])
-@token_required
-def migrate_c2():
-    """Endpoint to migrate the C2 server to a new host and port."""
-    data = request.get_json()
-    new_host = data.get('host')
-    new_port = data.get('port')
-
-    if not new_host or not new_port:
-        return jsonify({"error": "New host and port are required for migration"}), 400
-
-    def shutdown_and_restart():
-        print(f"[*] Migrating C2 to {new_host}:{new_port}...")
-
-        # Build the command to restart the agent
-        new_args = [sys.executable] + sys.argv + ['--host', new_host, '--port', str(new_port)]
-
-        if platform.system() == "Windows":
-            # On Windows, use subprocess.Popen with DETACHED_PROCESS
-            subprocess.Popen(new_args, creationflags=subprocess.DETACHED_PROCESS, close_fds=True)
-        else:
-            # On Unix-like systems, os.execl is a good choice
-            os.execl(sys.executable, *new_args)
-
-    # Use a thread to avoid blocking the response
-    threading.Thread(target=shutdown_and_restart).start()
-
-    return jsonify({"message": f"C2 migration initiated to {new_host}:{new_port}"})
 
 def start_agent(host='0.0.0.0', port=8888, token=None, use_tls=False):
     """Starts the C2 agent server using Waitress with optional TLS."""
@@ -121,8 +115,14 @@ def start_agent(host='0.0.0.0', port=8888, token=None, use_tls=False):
     print(f"[*] Starting C2 agent on {protocol}://{host}:{port}")
 
     if use_tls:
+        cert_path = 'cert.pem'
+        key_path = 'key.pem'
+        if not os.path.exists(cert_path) or not os.path.exists(key_path):
+            print(f"[!] TLS enabled, but '{cert_path}' or '{key_path}' not found.")
+            print("[!] Please generate the cert and key files to use TLS.")
+            return
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        context.load_cert_chain('cert.pem', 'key.pem')
+        context.load_cert_chain(cert_path, key_path)
         serve(app, host=host, port=port, ssl_context=context)
     else:
         serve(app, host=host, port=port)
@@ -137,10 +137,3 @@ if __name__ == '__main__':
     args = parser.parse_args()
 
     start_agent(host=args.host, port=args.port, token=args.token, use_tls=args.tls)
-def start_agent(host='0.0.0.0', port=8888):
-    """Starts the C2 agent server."""
-    print(f"[*] Starting C2 agent on http://{host}:{port}")
-    app.run(host=host, port=port)
-
-if __name__ == '__main__':
-    start_agent()
