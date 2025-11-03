@@ -10,6 +10,8 @@ import platform
 from LureCraft.snare.snare import Snare
 from LureCraft.lateral_movement.scanner import NetworkScanner
 from LureCraft.lateral_movement.artifact_finder import ArtifactFinder
+from LureCraft.persistence import add_to_startup
+from agent import start_agent
 
 # Assuming other modules are in the same directory or PYTHONPATH
 from webdav_security_tester import WebDAVSecurityTester
@@ -254,6 +256,14 @@ def main():
     scan_parser.add_argument("--subnet", required=True, help="The subnet to scan (e.g., 192.168.1.0/24).")
     find_parser = lat_subparsers.add_parser("find-artifacts", help="Find artifacts for lateral movement.")
 
+    # --- Agent Command ---
+    agent_parser = subparsers.add_parser("agent", help="Start the C2 agent.")
+    agent_parser.add_argument("--port", type=int, default=8888, help="Port to run the agent on.")
+
+    # --- Persist Command ---
+    persist_parser = subparsers.add_parser("persist", help="Add the agent to startup for persistence.")
+    persist_parser.add_argument("--script", required=True, help="The full path to the agent script (e.g., C:\\path\\to\\agent.py).")
+
     # --- Auto-Attack Command ---
     auto_attack_parser = subparsers.add_parser("auto-attack", help="Automatically scan a target, find vulnerabilities, and generate payloads.")
     auto_attack_parser.add_argument('--target', required=True, help='The target IP address or hostname to scan.')
@@ -282,6 +292,14 @@ def main():
             run_lateral_movement_scan(args)
         elif args.lat_command == "find-artifacts":
             run_artifact_finder(args)
+        sys.exit(0)
+
+    if args.command == "agent":
+        start_agent(port=args.port)
+        sys.exit(0)
+
+    if args.command == "persist":
+        add_to_startup(args.script)
         sys.exit(0)
 
     if args.command == "serve":
