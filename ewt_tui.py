@@ -20,6 +20,7 @@ try:
     from cve_lookup import CVELookup
     from payload_mapper import PayloadMapper
     from wmi_exec import WmiExec
+    from spreading_engine import SpreadingEngine
     # We need a "dummy" config for WebDAVSecurityTester to initialize for get_all_available_tests
     # This config won't be used for actual connections, just for listing tests.
     temp_tester_config = {
@@ -60,6 +61,7 @@ class MainMenuScreen(Screen):
             Button("Vector Generator", id="vector_generator", variant="primary"),
             Button("Auto Attack", id="auto_attack", variant="primary"),
             Button("Lateral Movement", id="lateral_movement", variant="primary"),
+            Button("Autonomous Mode", id="autonomous_mode", variant="primary"),
             Button("WebDAV Server", id="webdav_server", variant="primary"),
             Button("Quit", id="quit_app_button", variant="error"),
             id="main_menu_buttons"
@@ -79,6 +81,8 @@ class MainMenuScreen(Screen):
             self.app.push_screen(AutoAttackScreen())
         elif event.button.id == "lateral_movement":
             self.app.push_screen(LateralMovementScreen())
+        elif event.button.id == "autonomous_mode":
+            self.app.push_screen(AutonomousModeScreen())
         elif event.button.id == "webdav_server":
             self.app.push_screen(DAVServerScreen())
         elif event.button.id == "quit_app_button":
@@ -366,7 +370,7 @@ class VectorGenScreen(Screen):
 class GenerateConfigScreen(Screen):
     BINDINGS = [("escape", "pop_screen", "Back"), ("ctrl+s", "save_config_json", "Save JSON")]
 
-    class AvailableTestsMessage(SelectTestsScreen.AvailableTestsMessage):
+    class AvailableTestsMessage(AttackScreen.AvailableTestsMessage):
         pass
 
     def __init__(self, name: str | None = None, id: str | None = None, classes: str | None = None) -> None:
@@ -814,6 +818,64 @@ class LateralMovementScreen(Screen):
                 return
 
             self.run_worker(self._run_wmi_exec, host, username, password, hashes, command)
+
+    def action_pop_screen(self) -> None:
+        self.app.pop_screen()
+
+
+class AutonomousModeScreen(Screen):
+    BINDINGS = [("escape", "pop_screen", "Back")]
+
+    def compose(self) -> ComposeResult:
+        yield Header(name="Autonomous Mode")
+        with VerticalScroll(id="autonomous_mode_form"):
+            yield Label("Initial Targets (comma-separated):")
+            yield Input(placeholder="192.168.1.1, 192.168.1.2", id="initial_targets_input")
+            yield Label("Initial Credentials (user:pass, one per line):")
+            yield Input(placeholder="admin:password123", id="credentials_input")
+            yield Button("Start Engine", id="start_engine_button", variant="success")
+            yield RichLog(id="autonomous_mode_log", wrap=True)
+        yield Footer()
+
+    @work(thread=True)
+    def _run_spreading_engine(self, initial_targets_str, credentials_str):
+        """Worker to run the spreading engine."""
+        log_widget = self.query_one("#autonomous_mode_log", RichLog)
+        log_widget.clear()
+
+        initial_targets = [target.strip() for target in initial_targets_str.split(',') if target.strip()]
+        if not initial_targets:
+            log_widget.write("[red]Error: No valid initial targets provided.[/red]")
+            return
+
+        log_widget.write(f"[yellow]Starting autonomous mode with initial targets: {', '.join(initial_targets)}...[/yellow]")
+
+        credentials = []
+        for line in credentials_str.splitlines():
+            if ":" in line:
+                username, password = line.split(":", 1)
+                credentials.append({'username': username, 'password': password})
+
+        if not credentials:
+            log_widget.write("[red]Error: No valid credentials provided.[/red]")
+            return
+
+        try:
+            engine = SpreadingEngine(initial_targets, credentials)
+            engine.start()
+        except Exception as e:
+            log_widget.write(f"[red]Error: {e}[/red]")
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "start_engine_button":
+            initial_targets_str = self.query_one("#initial_targets_input", Input).value
+            credentials_str = self.query_one("#credentials_input", Input).value
+
+            if not initial_targets_str:
+                self.query_one("#autonomous_mode_log", RichLog).write("[red]Error: Initial targets are required.[/red]")
+                return
+
+            self.run_worker(self._run_spreading_engine, initial_targets_str, credentials_str)
 
     def action_pop_screen(self) -> None:
         self.app.pop_screen()

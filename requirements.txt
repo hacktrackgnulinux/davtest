@@ -2,3 +2,4 @@ requests
 wsgidav
 cheroot
 impacket
+python-nmap
