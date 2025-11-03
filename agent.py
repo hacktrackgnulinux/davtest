@@ -43,6 +43,10 @@ def run_in_background(target, *args, **kwargs):
 def run_snare():
     """Endpoint to run the Snare module."""
     snare = Snare(dev_mode=True)
+def run_snare():
+    """Endpoint to run the Snare module."""
+    # This is a simplified implementation. A real agent would handle job control.
+    snare = Snare(dev_mode=True) # Assuming dev_mode for testing
     snare.run_checks()
     return jsonify(json.loads(snare.to_json()))
 
@@ -78,6 +82,34 @@ def shutdown():
     # Use a thread to avoid blocking the response
     threading.Thread(target=do_shutdown).start()
     return jsonify({"message": "Agent shutdown initiated."})
+@app.route('/c2/migrate', methods=['POST'])
+@token_required
+def migrate_c2():
+    """Endpoint to migrate the C2 server to a new host and port."""
+    data = request.get_json()
+    new_host = data.get('host')
+    new_port = data.get('port')
+
+    if not new_host or not new_port:
+        return jsonify({"error": "New host and port are required for migration"}), 400
+
+    def shutdown_and_restart():
+        print(f"[*] Migrating C2 to {new_host}:{new_port}...")
+
+        # Build the command to restart the agent
+        new_args = [sys.executable] + sys.argv + ['--host', new_host, '--port', str(new_port)]
+
+        if platform.system() == "Windows":
+            # On Windows, use subprocess.Popen with DETACHED_PROCESS
+            subprocess.Popen(new_args, creationflags=subprocess.DETACHED_PROCESS, close_fds=True)
+        else:
+            # On Unix-like systems, os.execl is a good choice
+            os.execl(sys.executable, *new_args)
+
+    # Use a thread to avoid blocking the response
+    threading.Thread(target=shutdown_and_restart).start()
+
+    return jsonify({"message": f"C2 migration initiated to {new_host}:{new_port}"})
 
 def start_agent(host='0.0.0.0', port=8888, token=None, use_tls=False):
     """Starts the C2 agent server using Waitress with optional TLS."""
@@ -105,3 +137,10 @@ if __name__ == '__main__':
     args = parser.parse_args()
 
     start_agent(host=args.host, port=args.port, token=args.token, use_tls=args.tls)
+def start_agent(host='0.0.0.0', port=8888):
+    """Starts the C2 agent server."""
+    print(f"[*] Starting C2 agent on http://{host}:{port}")
+    app.run(host=host, port=port)
+
+if __name__ == '__main__':
+    start_agent()

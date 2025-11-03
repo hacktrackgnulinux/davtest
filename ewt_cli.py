@@ -263,6 +263,7 @@ def main():
     agent_parser.add_argument("--port", type=int, default=8888, help="Port to run the agent on.")
     agent_parser.add_argument("--token", default="your-secret-token", help="Authentication token for the C2.")
     agent_parser.add_argument("--tls", action="store_true", help="Enable TLS for the C2 server.")
+    agent_parser.add_argument("--port", type=int, default=8888, help="Port to run the agent on.")
 
     # --- Persist Command ---
     persist_parser = subparsers.add_parser("persist", help="Add the agent to startup for persistence.")
@@ -275,6 +276,11 @@ def main():
     shutdown_parser = control_subparsers.add_parser("shutdown", help="Shutdown the C2 agent.")
     shutdown_parser.add_argument("--target", required=True, help="The base URL of the agent (e.g., https://127.0.0.1:8888).")
     shutdown_parser.add_argument("--token", required=True, help="The C2 authentication token.")
+    migrate_parser = control_subparsers.add_parser("migrate", help="Migrate the C2 agent to a new address.")
+    migrate_parser.add_argument("--target", required=True, help="The base URL of the agent (e.g., https://127.0.0.1:8888).")
+    migrate_parser.add_argument("--token", required=True, help="The C2 authentication token.")
+    migrate_parser.add_argument("--new-host", required=True, help="The new host for the agent.")
+    migrate_parser.add_argument("--new-port", type=int, required=True, help="The new port for the agent.")
 
     # --- Auto-Attack Command ---
     auto_attack_parser = subparsers.add_parser("auto-attack", help="Automatically scan a target, find vulnerabilities, and generate payloads.")
@@ -318,6 +324,8 @@ def main():
         controller = C2Controller(args.target, args.token)
         if args.control_command == "shutdown":
             result = controller.shutdown()
+        if args.control_command == "migrate":
+            result = controller.migrate_c2(args.new_host, args.new_port)
             print(json.dumps(result, indent=4))
         sys.exit(0)
 
