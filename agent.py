@@ -12,8 +12,14 @@ import platform
 from LureCraft.snare.snare import Snare
 from LureCraft.lateral_movement.scanner import NetworkScanner
 from LureCraft.lateral_movement.artifact_finder import ArtifactFinder
+from lolbins_engine import LOLBinsEngine
 
 app = Flask(__name__)
+try:
+    lolbins_engine = LOLBinsEngine()
+except FileNotFoundError:
+    print("[!] lolbins_recipes.json not found. LOLBins execution will not be available.")
+    lolbins_engine = None
 
 # This would be a secret token configured on the agent
 C2_TOKEN = "your-secret-token"
@@ -65,6 +71,26 @@ def find_artifacts():
     finder = ArtifactFinder()
     finder.find_all()
     return jsonify(json.loads(finder.to_json()))
+
+@app.route('/commands/execute_lolbin', methods=['POST'])
+@token_required
+def execute_lolbin():
+    """Endpoint to execute a LOLBin command."""
+    if not lolbins_engine:
+        return jsonify({"error": "LOLBins engine is not available."}), 503
+
+    data = request.get_json()
+    if not data or 'lolbin_name' not in data or 'params' not in data:
+        return jsonify({"error": "Missing lolbin_name or params in request."}), 400
+
+    try:
+        command = lolbins_engine.generate_command(data['lolbin_name'], data['params'])
+        result = lolbins_engine.execute_command(command)
+        return jsonify(result)
+    except (ValueError, FileNotFoundError) as e:
+        return jsonify({"error": str(e)}), 400
+    except Exception as e:
+        return jsonify({"error": f"An unexpected error occurred: {str(e)}"}), 500
 
 @app.route('/c2/shutdown', methods=['POST'])
 @token_required

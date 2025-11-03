@@ -42,6 +42,11 @@ class C2Controller:
         """Commands the agent to find artifacts."""
         return self._send_command('/commands/find_artifacts')
 
+    def execute_lolbin(self, lolbin_name, params):
+        """Commands the agent to execute a LOLBin command."""
+        data = {'lolbin_name': lolbin_name, 'params': params}
+        return self._send_command('/commands/execute_lolbin', data)
+
     def shutdown(self):
         """Commands the agent to shut down."""
         return self._send_command('/c2/shutdown')
