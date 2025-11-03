@@ -43,6 +43,9 @@ class WMIEXEC:
                 print(f"[*] Deleting temporary file \\\\{self.__target}\\{self.__share}\\{self.__output_filename}")
                 self.__smb_connection.delete_file(self.__share, self.__output_filename)
 
+    def set_command(self, command):
+        self.__command = command
+
     def run(self):
         dcom = DCOMConnection(self.__target, self.__username, self.__password, self.__domain, self.__lmhash, self.__nthash, oxidResolver=True)
         try:
