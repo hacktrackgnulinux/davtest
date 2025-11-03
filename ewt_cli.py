@@ -263,6 +263,7 @@ def main():
     agent_parser.add_argument("--port", type=int, default=8888, help="Port to run the agent on.")
     agent_parser.add_argument("--token", default="your-secret-token", help="Authentication token for the C2.")
     agent_parser.add_argument("--tls", action="store_true", help="Enable TLS for the C2 server.")
+    agent_parser.add_argument("--port", type=int, default=8888, help="Port to run the agent on.")
 
     # --- Persist Command ---
     persist_parser = subparsers.add_parser("persist", help="Add the agent to startup for persistence.")
@@ -310,6 +311,7 @@ def main():
 
     if args.command == "agent":
         start_agent(host=args.host, port=args.port, token=args.token, use_tls=args.tls)
+        start_agent(port=args.port)
         sys.exit(0)
 
     if args.command == "persist":
