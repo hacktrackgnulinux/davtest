@@ -26,13 +26,6 @@ int fingerprint() {
         }
     }
 
-    // Check screen resolution
-    int width = GetSystemMetrics(SM_CXSCREEN);
-    int height = GetSystemMetrics(SM_CYSCREEN);
-    if (width == 1024 && height == 768) {
-        result |= 8;
-    }
-
     return result;
 }
 
