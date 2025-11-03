@@ -6,6 +6,8 @@ import sys
 import textwrap
 import time
 from shutil import copyfile
+import platform
+from LureCraft.snare.snare import Snare
 
 # Assuming other modules are in the same directory or PYTHONPATH
 from webdav_security_tester import WebDAVSecurityTester
@@ -131,6 +133,20 @@ def auto_attack(args):
         logger.warning("Auto-attack finished, but report generation failed or no results to report.")
 
 
+def run_snare_checks(args):
+    """
+    Executes the Snare post-exploitation module.
+    """
+    logger.info("Running Snare post-exploitation checks for Windows local privilege escalation...")
+    # In a real scenario, dev_mode would be False. This allows testing on non-Windows.
+    is_dev = platform.system() != "Windows" or args.dev_mode
+    snare = Snare(dev_mode=is_dev)
+    snare.run_checks()
+    print("\n--- Snare Module Results ---")
+    print(snare.to_json())
+    print("--------------------------\n")
+
+
 def main():
     """Main entry point for the Enhanced WebDAV Security Testing tool CLI."""
     parser = argparse.ArgumentParser(
@@ -203,6 +219,10 @@ def main():
     build_parser.add_argument('--var2', required=True, help='Value for placeholder ##V2## (e.g., C2 Port).')
     build_parser.add_argument('--polymorphic', action='store_true', help='Enable polymorphic obfuscation for C/C++ templates.')
 
+    # --- Snare Command ---
+    snare_parser = subparsers.add_parser("snare", help="Run post-exploitation checks for local privilege escalation.")
+    snare_parser.add_argument("--dev-mode", action="store_true", help="Force mock data for testing, even on Windows.")
+
     # --- Auto-Attack Command ---
     auto_attack_parser = subparsers.add_parser("auto-attack", help="Automatically scan a target, find vulnerabilities, and generate payloads.")
     auto_attack_parser.add_argument('--target', required=True, help='The target IP address or hostname to scan.')
@@ -221,6 +241,10 @@ def main():
         logging.getLogger().setLevel(getattr(logging, args.log_level.upper()))
 
     # --- Command Handling ---
+
+    if args.command == "snare":
+        run_snare_checks(args)
+        sys.exit(0)
 
     if args.command == "serve":
         server = DAVServer(root_path=args.dir, host=args.host, port=args.port, use_tls=args.tls)
