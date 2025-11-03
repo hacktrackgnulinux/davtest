@@ -55,6 +55,13 @@ class TestAgent(unittest.TestCase):
         data = json.loads(response.get_data(as_text=True))
         self.assertIn('ssh_keys', data)
 
+    @patch('agent.os._exit')
+    def test_shutdown_endpoint(self, mock_exit):
+        """Tests the /c2/shutdown endpoint."""
+        response = self.app.post('/c2/shutdown', headers=self.headers)
+        self.assertEqual(response.status_code, 200)
+        data = json.loads(response.get_data(as_text=True))
+        self.assertIn('shutdown initiated', data['message'])
     @patch('agent.subprocess.Popen')
     @patch('agent.os.execl')
     def test_migrate_c2_endpoint(self, mock_execl, mock_popen):

@@ -70,6 +70,18 @@ def find_artifacts():
     finder.find_all()
     return jsonify(json.loads(finder.to_json()))
 
+@app.route('/c2/shutdown', methods=['POST'])
+@token_required
+def shutdown():
+    """Endpoint to shut down the agent."""
+    def do_shutdown():
+        # This is a simplified shutdown. A real agent might need to clean up resources.
+        print("[!] Agent shutting down...")
+        os._exit(0)
+
+    # Use a thread to avoid blocking the response
+    threading.Thread(target=do_shutdown).start()
+    return jsonify({"message": "Agent shutdown initiated."})
 @app.route('/c2/migrate', methods=['POST'])
 @token_required
 def migrate_c2():
