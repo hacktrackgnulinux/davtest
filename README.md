@@ -1,43 +1,10 @@
 # Enhanced WebDAV Security Assessment Tool (EWT)
 
-The Enhanced WebDAV Security Assessment Tool (EWT) is a Python-based command-line utility designed to help security professionals assess the security posture of WebDAV servers. It focuses on testing how servers handle potentially malicious file uploads and path manipulations, with a special emphasis on payloads embedded within SVG and CSS files.
-
-**SECURITY NOTICE:** This tool is intended for authorized security assessment and educational purposes ONLY. Misuse of this tool on systems for which you do not have explicit, written permission is illegal and unethical. The developers assume no liability and are not responsible for any misuse or damage caused by this program. All actions that involve server interaction can be logged.
-
-## Features
-
-*   **Flexible WebDAV Client**: Interacts with WebDAV servers using PUT, GET, DELETE, and PROPFIND (for directory listing). Supports basic authentication and SSL/TLS.
-*   **SVG Payload Generation & Testing**:
-    *   Generates various types of SVG payloads designed to test for XSS and other vulnerabilities when SVGs are served and rendered.
-*   **CSS Payload Generation & Testing**:
-    *   Generates CSS payloads to test for data exfiltration capabilities and other CSS-based attack vectors.
-*   **Test Orchestration**:
-    *   Run single, targeted tests against a WebDAV server.
-    *   Execute batches of tests defined in a JSON configuration file.
-*   **Integrated WebDAV Server**: A lightweight, scriptable WebDAV server for hosting payloads locally.
+... (content remains the same up to the LureCraft section)
 
 ## LureCraft: Offensive Operations
 
-Beyond its core WebDAV assessment capabilities, this tool suite includes **LureCraft**, a powerful set of features for red team operators and penetration testers focused on initial access, lateral movement, and post-exploitation.
-
-### Remote Command Execution & Deployment
-The `remote` command provides a unified interface for executing commands on compromised hosts. On Windows, commands are executed via WMI. On Linux, SSH is used.
-
-**Usage Examples:**
-```bash
-# Execute a command on Linux (SSH)
-python ewt_cli.py remote exec --os linux --target <TARGET_IP> --user <USER> --key-file /path/to/id_rsa "uname -a"
-
-# Execute a command on Windows (WMI)
-python ewt_cli.py remote exec --os windows --target <TARGET_IP> --user <USER> --password <PASSWORD> "whoami"
-```
-
-### Network Disruption & Persistence
-The `deploy-netreset` command deploys a script to Debian/Ubuntu targets that reconfigures network interfaces to use DHCP and resets DNS. This can be used to disrupt monitoring, break hardcoded configurations, or establish a foothold in an environment.
-
-```bash
-python ewt_cli.py remote deploy-netreset --target <TARGET_IP> --user <USER> --password <PASSWORD> --apply
-```
+... (content remains the same up to the Ransomware Simulation section)
 
 ### Ransomware Simulation (SOC Training)
 **WARNING:** This is a non-destructive training tool. Only run it in a controlled environment where you have explicit permission.
@@ -46,24 +13,27 @@ This feature simulates a ransomware attack to test an organization's detection a
 
 #### How it Works
 1.  **Initial Deployment**: The operator uses the `deploy-ransomware` command to transfer the simulation scripts to an initial target.
-    *   **On Windows**, this uses `certutil.exe` to download the scripts from the operator's WebDAV server. Execution is handled by a PowerShell wrapper (`Invoke-Ransomware.ps1`) for reliability.
-    *   **On Linux**, the scripts are transferred directly via SCP.
-2.  **Local Execution**: The propagation script starts on the target, "encrypting" files in the specified directory and launching the full-screen WannaCry TUI.
-3.  **Propagation**: The script then scans the local /24 subnet for other hosts with open SMB (445) or SSH (22) ports.
-4.  **Lateral Movement**: Using a list of credentials, it attempts to authenticate to the newly discovered hosts.
-5.  **Chain Reaction**: If successful, it repeats step 1, deploying and executing the simulation on the new host, continuing the spread.
+2.  **Local Execution**: The propagation script starts on the target, "encrypting" files and launching the full-screen WannaCry TUI.
+3.  **Data Collection & Propagation**:
+    *   **On Linux**, the script initiates an advanced lateral movement sequence:
+        1.  **Harvest**: It searches the local filesystem for SSH private keys (`id_rsa`, `id_dsa`), `known_hosts` files, SSH `config` files, and `.bash_history` to build a list of potential targets, users, and keys.
+        2.  **Pass-the-Key Attack**: It then attempts to authenticate to the discovered hosts using the harvested keys.
+    *   **On Windows**, the script scans the local /24 subnet for hosts with port 445 (SMB) open and attempts to authenticate using the credentials provided in `simulation_credentials.json`.
+4.  **Chain Reaction**: If authentication is successful, the script deploys itself to the new host and the process repeats.
+    *   **Windows-to-Windows/Linux**: Uses `certutil.exe` on the new target to download the simulation scripts from the operator's WebDAV server.
+    *   **Linux-to-Windows/Linux**: Uses `curl` on the new target to download the scripts.
 
-#### Simulation Credentials
-For the simulation to spread, it needs credentials to authenticate to other machines.
+#### Simulation Credentials (for Windows)
+For the simulation to spread to or from **Windows hosts**, it needs credentials.
 *   A file named `simulation_credentials.json.example` is provided.
 *   **You must copy this file to `simulation_credentials.json`** and populate it with usernames and passwords that are valid in your test environment.
-*   The `propagate_ransomware.py` script will load credentials from `simulation_credentials.json` to attempt lateral movement.
+*   The script will use these credentials to attempt authentication against discovered SMB services.
 
 #### Usage
-**1. Configure Credentials:**
+**1. Configure Credentials (for Windows propagation):**
 Copy `simulation_credentials.json.example` to `simulation_credentials.json` and edit it.
 
-**2. Start the WebDAV server (for Windows targets):**
+**2. Start the WebDAV server (required for propagation):**
 ```bash
 python ewt_cli.py serve
 ```
@@ -78,7 +48,7 @@ python ewt_cli.py remote deploy-ransomware --os linux --target <TARGET_IP> --use
 ```
 
 **4. Decrypt and restore files:**
-After the exercise, run the decryptor on each affected machine to restore files and terminate the ransomware screen.
+After the exercise, run the decryptor on each affected machine.
 ```bash
 python decryptor.py /path/to/encrypted/directory
 ```

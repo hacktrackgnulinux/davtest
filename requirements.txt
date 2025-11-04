@@ -4,3 +4,4 @@ cheroot
 impacket
 python-nmap
 paramiko
+psutil

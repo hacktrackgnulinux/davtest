@@ -1,3 +1,4 @@
+# WMI execution module for Windows remote command execution.
 import logging
 import random
 import string
