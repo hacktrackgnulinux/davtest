@@ -53,8 +53,17 @@ class DAVServer:
                 print(f"[*] Server root path '{self.root_path}' does not exist. Creating it.")
                 os.makedirs(self.root_path)
 
+            # Read-only provider for the root directory, serving the simulation scripts
+            payloads_provider = {
+                "root": os.getcwd(),  # Serve from the project's root directory
+                "readonly": True,
+            }
+
             config = {
-                "provider_mapping": {"/": self.root_path},
+                "provider_mapping": {
+                    "/": self.root_path,
+                    "/payloads": payloads_provider
+                },
                 "verbose": 1 if self.verbose else 0,
                 "http_authenticator": {"domain_controller": None},
                 "dir_browser": {"enable": True},

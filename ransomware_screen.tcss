@@ -1,0 +1,84 @@
+/* ransomware_screen.tcss */
+
+Screen {
+    layout: vertical;
+    background: #282c34;
+    color: white;
+}
+
+Header {
+    background: #b22222;
+    color: white;
+    dock: top;
+    height: 3;
+}
+
+Footer {
+    background: #b22222;
+    color: white;
+    dock: bottom;
+    height: 3;
+}
+
+Container {
+    layout: horizontal;
+    height: 1fr;
+}
+
+#left-panel {
+    width: 2fr;
+    padding: 1 2;
+    border-right: thick #b22222;
+}
+
+#right-panel {
+    width: 1fr;
+    padding: 1 2;
+    background: #1e2127;
+}
+
+#title {
+    content-align: center middle;
+    width: 100%;
+    text-style: bold;
+    color: #ff4136;
+    margin-bottom: 1;
+}
+
+.heading {
+    text-style: bold;
+    margin-top: 1;
+    color: #ff4136;
+}
+
+.body-text {
+    margin-top: 1;
+    color: #cccccc;
+}
+
+.timer-heading {
+    margin-top: 2;
+    color: #cccccc;
+}
+
+.timer-value {
+    margin-top: 1;
+    background: #b22222;
+    color: white;
+    padding: 1;
+    text-align: center;
+}
+
+.btc-label {
+    margin-top: 2;
+    color: #cccccc;
+}
+
+#btc-address {
+    margin-top: 1;
+    background: #333333;
+    color: #f0f0f0;
+    padding: 1;
+    text-align: center;
+    text-style: bold;
+}

