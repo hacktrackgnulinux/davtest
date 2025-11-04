@@ -3,3 +3,4 @@ wsgidav
 cheroot
 impacket
 python-nmap
+paramiko
